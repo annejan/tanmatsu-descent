@@ -5,9 +5,9 @@ Badge.Team. The game runs on [DXX-Rebirth](https://github.com/dxx-rebirth/dxx-re
 the maintained version of the source code that Parallax Software released in
 1997, with its software renderer.
 
-> **Status: work in progress.** The game plays on the Tanmatsu, with sound
-> and music, and with a USB mouse, gamepad or keyboard. USB mouse and gamepad
-> support is new and has had little testing.
+> **Status: version 0.1.0.** The game plays on the Tanmatsu, with sound and
+> music, and with a USB mouse, gamepad or keyboard, at about 15 frames a
+> second in the levels. Network play is not supported.
 
 The app also builds for the Konsool, which is the same hardware.
 
