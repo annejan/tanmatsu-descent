@@ -96,3 +96,12 @@ path = "components/esp_driver_ppa/**"
 precedence = "closest"
 SPDX-FileCopyrightText = "2023-2026 Espressif Systems (Shanghai) CO LTD"
 SPDX-License-Identifier = "Apache-2.0"
+
+# USB mice, gamepads and keyboards: konsool-HID's badge_hid, as in
+# tanmatsu-duke3d, with the changes listed in src/badge_hid_host.c. Its
+# sources carry their own SPDX headers.
+[[annotations]]
+path = "components/badge_hid/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2025 Badge.Team"
+SPDX-License-Identifier = "MIT"

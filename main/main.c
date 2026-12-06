@@ -66,9 +66,17 @@ static void fatal_message(const char* message) {
     QueueHandle_t queue = NULL;
     if (bsp_input_get_queue(&queue) == ESP_OK) {
         bsp_input_event_t event;
+        // Let go of the key that was held before the message, and forget it:
+        // only a new press closes the screen.
+        vTaskDelay(pdMS_TO_TICKS(500));
         xQueueReset(queue);
         while (xQueueReceive(queue, &event, portMAX_DELAY) == pdTRUE) {
-            if (event.type == INPUT_EVENT_TYPE_KEYBOARD || event.type == INPUT_EVENT_TYPE_NAVIGATION) {
+            if (event.type == INPUT_EVENT_TYPE_KEYBOARD) {
+                break;  // a character: sent on press only
+            }
+            if (event.type == INPUT_EVENT_TYPE_NAVIGATION && event.args_navigation.state &&
+                event.args_navigation.key != BSP_INPUT_NAVIGATION_KEY_GAMEPAD_A &&
+                event.args_navigation.key != BSP_INPUT_NAVIGATION_KEY_GAMEPAD_B) {
                 break;
             }
         }
@@ -97,7 +105,8 @@ static bool file_exists(const char* path) {
 }
 
 void app_main(void) {
-    esp_err_t res = nvs_flash_init();
+    const bool crashed = crashlog_pending();
+    esp_err_t  res     = nvs_flash_init();
     if (res == ESP_ERR_NVS_NO_FREE_PAGES || res == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();
         nvs_flash_init();
@@ -117,7 +126,7 @@ void app_main(void) {
     }
 
     if (mount_sd_card() != ESP_OK) {
-        fatal_message("No SD card found.\n\nCopy the Descent game data to " DXX_DATA_DIR " on the SD card.");
+        fatal_message("No SD card found.\n\nCopy the Descent game data to\n/descent on the SD card.");
         return;
     }
 
@@ -142,10 +151,16 @@ void app_main(void) {
     crashlog_report_stall();
     sdlog_flush();
 #endif
+    if (crashed) {
+        // This run only reports the crash of the previous one (crashlog.c).
+        sdlog_stop();
+        bsp_device_restart_to_launcher();
+        return;
+    }
 
     if (!file_exists(DXX_DATA_DIR "/descent.hog") || !file_exists(DXX_DATA_DIR "/descent.pig")) {
         fatal_message("Game data not found.\n\n"
-                      "Copy descent.hog and descent.pig to\n" DXX_DATA_DIR " on the SD card.\n\n"
+                      "Copy descent.hog and descent.pig to\n/descent on the SD card.\n\n"
                       "The full game (GOG, Steam) and the\n"
                       "shareware version both work.");
         return;

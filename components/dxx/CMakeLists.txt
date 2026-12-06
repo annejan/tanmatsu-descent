@@ -130,7 +130,6 @@ set(d1x_srcs
     similar/main/physics.cpp
     similar/main/piggy.cpp
     similar/main/player.cpp
-    similar/main/playsave.cpp
     similar/main/polyobj.cpp
     similar/main/powerup.cpp
     similar/main/render.cpp
@@ -143,7 +142,6 @@ set(d1x_srcs
     similar/main/terrain.cpp
     similar/main/texmerge.cpp
     similar/main/text.cpp
-    similar/main/titles.cpp
     similar/main/vclip.cpp
     similar/main/vers_id.cpp
     similar/main/wall.cpp
@@ -184,7 +182,23 @@ endfunction()
 # gr_palette_load() without the const that palette.h declares (upstream only
 # builds the OpenGL one these days).
 dxx_patched_copy(similar/arch/sdl/gr.cpp
-    "void gr_palette_load( palette_array_t &pal )" "void gr_palette_load(const palette_array_t &pal)")
+    "void gr_palette_load( palette_array_t &pal )" "void gr_palette_load(const palette_array_t &pal)"
+    # gr_palette_load() finds the colours of the menu box darkening (fade
+    # level 14) with gr_find_closest_color(), whose cache still holds indices
+    # into the previous palette until the end of the function. Empty it
+    # first. (No ";" in these texts: CMake would split the list on it.)
+    "copy_bound_palette(gr_current_pal, pal)" "copy_bound_palette(gr_current_pal, pal), reset_computed_colors()")
+
+# Descent 1's title cards fade through gr_fade_table, which only suits the
+# game palette: the Interplay and Parallax logos showed wrong colours. Fade
+# the palette instead (port/title_fade_tanmatsu.cpp). Full brightness is set
+# on every frame, which covers the hold, and the fade replaces the black
+# rectangle (the gr_settransblend() calls around it then do nothing).
+dxx_patched_copy(similar/main/titles.cpp
+    "#include \"physfsrwops.h\"\n" "#include \"physfsrwops.h\"\n#include \"dxx_title_fade.h\"\n"
+    "show_fullscr(ts.w_canv, ts.title_bm)" "show_fullscr(ts.w_canv, ts.title_bm), ::dxx_title_palette_fade(GR_FADE_LEVELS - 1)"
+    "gr_rect(ts.w_canv, 0, 0, ts.w_canv.cv_bitmap.bm_w - 1, ts.w_canv.cv_bitmap.bm_h - 1, BM_XRGB(0, 0, 0))"
+    "::dxx_title_palette_fade(visible_fade_level)")
 
 # Without SDL_mixer, Rebirth plays the built-in HMP music only on Windows.
 # Take the Windows paths on the badge too: port/dxx_songs_midi.h and
@@ -208,10 +222,19 @@ dxx_patched_copy(similar/main/config.cpp
     "CGameCfg.ResolutionY = 768" "CGameCfg.ResolutionY = 480"
     "CGameCfg.AspectY = 4" "CGameCfg.AspectY = 5")
 
-list(APPEND engine_srcs ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp
+# New pilots fly with the keyboard, a USB gamepad and a USB mouse; on SDL 1.2
+# Rebirth turns only the keyboard on. Players can turn either off in
+# Options > Controls.
+dxx_patched_copy(similar/main/playsave.cpp
+    "? CONTROL_USING_JOYSTICK  // Enable joystick by default for SDL2 GameController\n\t\t: 0"
+    "? CONTROL_USING_JOYSTICK  // Enable joystick by default for SDL2 GameController\n\t\t: (CONTROL_USING_JOYSTICK | CONTROL_USING_MOUSE)")
+
+list(APPEND engine_srcs ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp ${GEN}/titles.cpp
+    ${GEN}/playsave.cpp
     # Uses Rebirth's headers, so it is built like the engine
     ${CMAKE_CURRENT_LIST_DIR}/port/music_tanmatsu.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/port/fps_tanmatsu.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/port/fps_tanmatsu.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/port/title_fade_tanmatsu.cpp)
 
 set(port_srcs
     port/dxx_tanmatsu.cpp
@@ -220,6 +243,7 @@ set(port_srcs
     port/sdl12_events.c
     port/sdl12_audio.c
     port/sdl12_image.c
+    port/usb_hid.c
     port/display.c
     port/audio.c
     port/crashlog.c
@@ -230,7 +254,7 @@ idf_component_register(
     SRCS ${engine_srcs} ${port_srcs}
     INCLUDE_DIRS port
     PRIV_INCLUDE_DIRS shim ${R}/common/include ${R}/common/main ${R} ${R}/d1x-rebirth/main ${GEN}
-    PRIV_REQUIRES physfs adlmidi badge-bsp bootloader_support esp_driver_i2s esp_netif lwip esp_lcd esp_driver_ppa esp_mm esp_timer
+    PRIV_REQUIRES physfs adlmidi badge-bsp badge_hid bootloader_support esp_driver_i2s esp_netif lwip esp_lcd esp_driver_ppa esp_mm esp_timer
     LDFRAGMENTS linker.lf
 )
 
@@ -273,6 +297,15 @@ set_property(SOURCE ${R}/similar/main/vers_id.cpp APPEND PROPERTY COMPILE_DEFINI
 set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS
     "-std=gnu++23;-funsigned-char;-w;-include;${CMAKE_CURRENT_LIST_DIR}/port/dxx_prefix.h")
 set_property(SOURCE ${R}/similar/main/kconfig.cpp APPEND PROPERTY COMPILE_OPTIONS -include ${GEN}/kconfig.udlr.h)
+# Code that never runs while flying, small instead of fast: it keeps the app
+# under the 2 MB app partition. Network play, demos, menus, scores, saved
+# games, the briefing and the settings files.
+set_property(SOURCE
+    ${R}/similar/main/net_udp.cpp ${R}/similar/main/multi.cpp ${R}/similar/main/multibot.cpp
+    ${R}/similar/main/newdemo.cpp ${R}/similar/main/kmatrix.cpp ${R}/similar/main/credits.cpp
+    ${R}/similar/main/newmenu.cpp ${R}/similar/main/scores.cpp ${R}/similar/main/state.cpp
+    ${GEN}/menu.cpp ${GEN}/config.cpp ${GEN}/playsave.cpp ${GEN}/titles.cpp
+    APPEND PROPERTY COMPILE_OPTIONS -Os)
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
 

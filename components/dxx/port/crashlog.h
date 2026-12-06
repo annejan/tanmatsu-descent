@@ -16,12 +16,18 @@ extern "C" {
 
 #ifdef DXX_RELEASE
 // A release build has none of this.
+static inline bool crashlog_pending(void) { return false; }
 static inline void crashlog_report(void) {}
 static inline void crashlog_report_stall(void) {}
 static inline void crashlog_watch(void) {}
 static inline void crashlog_progress(void) {}
 static inline void crashlog_pause(bool paused) { (void)paused; }
 #else
+/// Call first thing: true when the previous run crashed. This run should
+/// then only report it (crashlog_report()) and go to the launcher; if it
+/// crashes too, the badge restarts into the launcher.
+bool crashlog_pending(void);
+
 /// Log the report of the previous crash, if there is one, and forget it.
 void crashlog_report(void);
 

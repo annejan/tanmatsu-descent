@@ -358,6 +358,50 @@ int SDL_UpperBlit(SDL_Surface* src, SDL_Rect* srcrect, SDL_Surface* dst, SDL_Rec
     return 0;
 }
 
+// The mouse cursor: SDL 1.2 draws the system's; here it goes into the picture
+// after the conversion, just before it is handed over. "X" outline, "." fill.
+static const char* const cursor_shape[] = {
+    "X",
+    "XX",
+    "X.X",
+    "X..X",
+    "X...X",
+    "X....X",
+    "X.....X",
+    "X......X",
+    "X.......X",
+    "X........X",
+    "X.....XXXXX",
+    "X..X..X",
+    "X.X X..X",
+    "XX  X..X",
+    "X    X..X",
+    "     X..X",
+    "      XX",
+};
+
+static void draw_cursor(Uint16* picture, int w, int h)
+{
+    int cx, cy;
+    if (!sdl12_mouse_cursor(&cx, &cy)) {
+        return;
+    }
+    for (int row = 0; row < (int)(sizeof(cursor_shape) / sizeof(cursor_shape[0])); row++) {
+        const int y = cy + row;
+        if (y < 0 || y >= h) {
+            continue;
+        }
+        for (int col = 0; cursor_shape[row][col] != '\0'; col++) {
+            const int x = cx + col;
+            const char c = cursor_shape[row][col];
+            if (x < 0 || x >= w || c == ' ') {
+                continue;
+            }
+            picture[y * w + x] = c == 'X' ? 0x0000 : 0xFFFF;
+        }
+    }
+}
+
 int SDL_Flip(SDL_Surface* s)
 {
     if (s != screen || !display_ready) {
@@ -368,6 +412,7 @@ int SDL_Flip(SDL_Surface* s)
 #ifndef DXX_RELEASE
     const int64_t t0 = esp_timer_get_time();
 #endif
+    draw_cursor(pictures[back], screen->w, screen->h);
     display_present_async(pictures[back]);
     back ^= 1;
     screen->pixels = pictures[back];

@@ -34,6 +34,10 @@ static FILE*          log_file    = NULL;
 static TaskHandle_t   writer      = NULL;
 static volatile bool  stopping    = false;
 static SemaphoreHandle_t stopped  = NULL;
+// The file side (drain(), fflush, fsync, fclose): the writer task and
+// sdlog_flush() both use it, and drain() has one chunk buffer. Never taken in
+// sdlog_vprintf().
+static SemaphoreHandle_t file_lock = NULL;
 static vprintf_like_t old_vprintf = NULL;
 static FILE*          console     = NULL;  // stdout when the log started
 
@@ -122,6 +126,7 @@ static void writer_task(void* arg) {
 
         bool sync  = false;
         bool wrote = false;
+        xSemaphoreTake(file_lock, portMAX_DELAY);
         while (drain(&sync)) {
             wrote = true;
         }
@@ -136,9 +141,11 @@ static void writer_task(void* arg) {
         if (stopping) {
             fclose(log_file);
             log_file = NULL;
+            xSemaphoreGive(file_lock);
             xSemaphoreGive(stopped);
             vTaskDelete(NULL);
         }
+        xSemaphoreGive(file_lock);
     }
 }
 
@@ -151,8 +158,9 @@ void sdlog_start(const char* path, const char* old_path) {
         rename(path, old_path);
     }
     ring    = heap_caps_malloc(RING_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    stopped = xSemaphoreCreateBinary();
-    if (ring == NULL || stopped == NULL) {
+    stopped   = xSemaphoreCreateBinary();
+    file_lock = xSemaphoreCreateMutex();
+    if (ring == NULL || stopped == NULL || file_lock == NULL) {
         return;
     }
     log_file = fopen(path, "w");
@@ -193,12 +201,16 @@ void sdlog_sync(void) {
 }
 
 void sdlog_flush(void) {
-    if (log_file == NULL) {
+    if (file_lock == NULL) {
         return;
     }
-    bool sync = false;
-    while (drain(&sync)) {
+    xSemaphoreTake(file_lock, portMAX_DELAY);
+    if (log_file != NULL) {
+        bool sync = false;
+        while (drain(&sync)) {
+        }
+        fflush(log_file);
+        fsync(fileno(log_file));
     }
-    fflush(log_file);
-    fsync(fileno(log_file));
+    xSemaphoreGive(file_lock);
 }

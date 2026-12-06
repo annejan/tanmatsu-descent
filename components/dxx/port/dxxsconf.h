@@ -30,10 +30,14 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE 1
 #endif
-#define DXX_MAX_JOYSTICKS 8
-#define DXX_MAX_AXES_PER_JOYSTICK 128
-#define DXX_MAX_BUTTONS_PER_JOYSTICK 128
-#define DXX_MAX_HATS_PER_JOYSTICK 4
+// One USB gamepad (port/sdl12_events.c, port/usb_hid.c). kconfig walks every
+// possible axis each frame, so these stay small. A player file stores binding
+// numbers, so keep them once released: Rebirth does not check a stored axis
+// against the count.
+#define DXX_MAX_JOYSTICKS 1
+#define DXX_MAX_AXES_PER_JOYSTICK 4
+#define DXX_MAX_BUTTONS_PER_JOYSTICK 32
+#define DXX_MAX_HATS_PER_JOYSTICK 1
 // No CD drive.
 #define DXX_USE_SDL_REDBOOK_AUDIO 0
 // The shim's SDL_image reads PCX only (port/sdl12_image.c).

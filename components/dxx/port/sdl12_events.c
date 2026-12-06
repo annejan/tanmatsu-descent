@@ -24,6 +24,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "sdl12_tanmatsu.h"
+#include "usb_hid.h"
 
 typedef struct {
     uint16_t pc;
@@ -300,20 +301,50 @@ SDLMod SDL_GetModState(void)
     return mod_state;
 }
 
-// Mouse: none yet.
+// Mouse (usb_hid.c)
+//
+// The position is kept in screen pixels, starting in the middle. With the
+// input grabbed (in flight) the motion goes on unclamped, as SDL 1.2 gives
+// it with a hidden, grabbed cursor; otherwise the position stays on the
+// screen and the motion is what the cursor really moved.
 
 static int cursor_visible = SDL_ENABLE;
+static bool mouse_seen;
+static int mouse_x = -1, mouse_y;
+static Uint8 mouse_buttons;  // SDL_BUTTON() mask
+
+static void mouse_clamp(int* x, int* y)
+{
+    int w, h;
+    sdl12_video_size(&w, &h);
+    *x = *x < 0 ? 0 : (*x >= w ? w - 1 : *x);
+    *y = *y < 0 ? 0 : (*y >= h ? h - 1 : *y);
+}
+
+static void mouse_centre(void)
+{
+    if (mouse_x < 0) {
+        int w, h;
+        sdl12_video_size(&w, &h);
+        mouse_x = w / 2;
+        mouse_y = h / 2;
+    }
+}
 
 Uint8 SDL_GetMouseState(int* x, int* y)
 {
-    if (x != NULL) *x = 0;
-    if (y != NULL) *y = 0;
-    return 0;
+    mouse_centre();
+    if (x != NULL) *x = mouse_x;
+    if (y != NULL) *y = mouse_y;
+    return mouse_buttons;
 }
 
 Uint8 SDL_GetRelativeMouseState(int* x, int* y)
 {
-    return SDL_GetMouseState(x, y);
+    // Not used by the game (common/arch/sdl/mouse.cpp has it under #if 0)
+    if (x != NULL) *x = 0;
+    if (y != NULL) *y = 0;
+    return mouse_buttons;
 }
 
 int SDL_ShowCursor(int toggle)
@@ -322,6 +353,214 @@ int SDL_ShowCursor(int toggle)
         cursor_visible = toggle;
     }
     return cursor_visible;
+}
+
+bool sdl12_mouse_cursor(int* x, int* y)
+{
+    if (!mouse_seen || cursor_visible != SDL_ENABLE || SDL_WM_GrabInput(SDL_GRAB_QUERY) == SDL_GRAB_ON) {
+        return false;
+    }
+    *x = mouse_x;
+    *y = mouse_y;
+    return true;
+}
+
+static Sint16 to_sint16(int v)
+{
+    return (Sint16)(v < -32768 ? -32768 : (v > 32767 ? 32767 : v));
+}
+
+static void push_mouse_button(Uint8 button, bool down)
+{
+    SDL_Event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type          = down ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+    ev.button.button = button;
+    ev.button.state  = down ? SDL_PRESSED : SDL_RELEASED;
+    ev.button.x      = (Uint16)mouse_x;
+    ev.button.y      = (Uint16)mouse_y;
+    if (button <= 3) {
+        if (down) {
+            mouse_buttons |= SDL_BUTTON(button);
+        } else {
+            mouse_buttons &= ~SDL_BUTTON(button);
+        }
+    }
+    push(&ev);
+}
+
+static void pump_mouse(void)
+{
+    int dx, dy, wheel;
+    uint8_t buttons;
+    if (!usb_hid_poll_mouse(&dx, &dy, &wheel, &buttons)) {
+        return;
+    }
+    mouse_seen = true;
+    mouse_centre();
+
+    if (dx != 0 || dy != 0) {
+        int x = mouse_x + dx, y = mouse_y + dy;
+        mouse_clamp(&x, &y);
+        if (SDL_WM_GrabInput(SDL_GRAB_QUERY) != SDL_GRAB_ON) {
+            dx = x - mouse_x;
+            dy = y - mouse_y;
+        }
+        mouse_x = x;
+        mouse_y = y;
+        if (dx != 0 || dy != 0) {
+            SDL_Event ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type        = SDL_MOUSEMOTION;
+            ev.motion.state = mouse_buttons;
+            ev.motion.x    = (Uint16)mouse_x;
+            ev.motion.y    = (Uint16)mouse_y;
+            ev.motion.xrel = to_sint16(dx);
+            ev.motion.yrel = to_sint16(dy);
+            push(&ev);
+        }
+    }
+
+    // usb_hid: bit 0 left, bit 1 right, bit 2 middle. SDL: 1 left, 2 middle, 3 right.
+    static const Uint8 sdl_button[3] = {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE};
+    for (int i = 0; i < 3; i++) {
+        const bool down = (buttons >> i) & 1;
+        if (down != ((mouse_buttons & SDL_BUTTON(sdl_button[i])) != 0)) {
+            push_mouse_button(sdl_button[i], down);
+        }
+    }
+
+    // The wheel is buttons 4 (up) and 5 (down) in SDL 1.2, pressed and released.
+    for (int n = wheel > 8 ? 8 : (wheel < -8 ? -8 : wheel); n != 0; n += n > 0 ? -1 : 1) {
+        const Uint8 b = n > 0 ? SDL_BUTTON_WHEELUP : SDL_BUTTON_WHEELDOWN;
+        push_mouse_button(b, true);
+        push_mouse_button(b, false);
+    }
+}
+
+// Joystick: one USB gamepad (usb_hid.c)
+//
+// Rebirth looks for joysticks once, at start, before the USB host is up, so
+// there is always one: its axes stay centred and its buttons up until a pad
+// is plugged in. Rebirth checks no axis, hat or button number against these
+// counts, so no event may go past them.
+
+struct _SDL_Joystick {
+    int index;
+};
+
+static SDL_Joystick the_joystick;
+static usb_hid_pad_t pad;  // as the game has been told
+
+int SDL_NumJoysticks(void)
+{
+    return 1;
+}
+
+const char* SDL_JoystickName(int device_index)
+{
+    return device_index == 0 ? "USB gamepad" : NULL;
+}
+
+SDL_Joystick* SDL_JoystickOpen(int device_index)
+{
+    if (device_index != 0) {
+        SDL_SetError("No joystick %d", device_index);
+        return NULL;
+    }
+    return &the_joystick;
+}
+
+void SDL_JoystickClose(SDL_Joystick* joystick)
+{
+    (void)joystick;
+}
+
+int SDL_JoystickNumAxes(SDL_Joystick* joystick)
+{
+    return joystick ? USB_HID_PAD_AXES : 0;
+}
+
+int SDL_JoystickNumButtons(SDL_Joystick* joystick)
+{
+    return joystick ? USB_HID_PAD_BUTTONS : 0;
+}
+
+int SDL_JoystickNumHats(SDL_Joystick* joystick)
+{
+    return joystick ? 1 : 0;
+}
+
+int SDL_JoystickNumBalls(SDL_Joystick* joystick)
+{
+    (void)joystick;
+    return 0;
+}
+
+int SDL_JoystickEventState(int state)
+{
+    (void)state;
+    return SDL_ENABLE;
+}
+
+Sint16 SDL_JoystickGetAxis(SDL_Joystick* joystick, int axis)
+{
+    return (joystick && axis >= 0 && axis < USB_HID_PAD_AXES) ? pad.axis[axis] : 0;
+}
+
+Uint8 SDL_JoystickGetHat(SDL_Joystick* joystick, int hat)
+{
+    return (joystick && hat == 0) ? pad.hat : SDL_HAT_CENTERED;
+}
+
+Uint8 SDL_JoystickGetButton(SDL_Joystick* joystick, int button)
+{
+    return (joystick && button >= 0 && button < USB_HID_PAD_BUTTONS) ? (pad.buttons >> button) & 1 : 0;
+}
+
+int SDL_JoystickGetBall(SDL_Joystick* joystick, int ball, int* dx, int* dy)
+{
+    (void)joystick;
+    (void)ball;
+    if (dx != NULL) *dx = 0;
+    if (dy != NULL) *dy = 0;
+    return -1;
+}
+
+static void pump_pad(void)
+{
+    usb_hid_pad_t now;
+    if (!usb_hid_poll_pad(&now)) {
+        return;
+    }
+    SDL_Event ev;
+    for (int i = 0; i < USB_HID_PAD_AXES; i++) {
+        if (now.axis[i] != pad.axis[i]) {
+            memset(&ev, 0, sizeof(ev));
+            ev.type        = SDL_JOYAXISMOTION;
+            ev.jaxis.axis  = (Uint8)i;
+            ev.jaxis.value = now.axis[i];
+            push(&ev);
+        }
+    }
+    if (now.hat != pad.hat) {
+        memset(&ev, 0, sizeof(ev));
+        ev.type       = SDL_JOYHATMOTION;
+        ev.jhat.value = now.hat;
+        push(&ev);
+    }
+    const uint32_t changed = now.buttons ^ pad.buttons;
+    for (int i = 0; i < USB_HID_PAD_BUTTONS; i++) {
+        if ((changed >> i) & 1) {
+            const bool down = (now.buttons >> i) & 1;
+            memset(&ev, 0, sizeof(ev));
+            ev.type           = down ? SDL_JOYBUTTONDOWN : SDL_JOYBUTTONUP;
+            ev.jbutton.button = (Uint8)i;
+            ev.jbutton.state  = down ? SDL_PRESSED : SDL_RELEASED;
+            push(&ev);
+        }
+    }
+    pad = now;
 }
 
 // Badge input
@@ -390,6 +629,14 @@ void SDL_PumpEvents(void)
         }
     }
     repeat_keys();
+    // Room for a whole gamepad change (32 buttons, 4 axes, the hat) or a
+    // mouse report (motion, 3 buttons, 8 wheel steps)
+    if (queue_count < QUEUE_SIZE - 40) {
+        pump_mouse();
+    }
+    if (queue_count < QUEUE_SIZE - 40) {
+        pump_pad();
+    }
 }
 
 int SDL_PeepEvents(SDL_Event* events, int numevents, SDL_eventaction action, Uint32 mask)

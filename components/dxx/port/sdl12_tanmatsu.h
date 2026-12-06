@@ -21,6 +21,10 @@ void dxx_tanmatsu_quit(void);
 /// F6: show or hide the game's frame rate counter (fps_tanmatsu.cpp).
 void dxx_tanmatsu_toggle_fps(void);
 
+/// Where to draw the mouse cursor (sdl12_events.c): false when there is no
+/// mouse, the game hid the cursor or the input is grabbed.
+bool sdl12_mouse_cursor(int* x, int* y);
+
 #ifdef __cplusplus
 }
 #endif

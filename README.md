@@ -6,8 +6,8 @@ the maintained version of the source code that Parallax Software released in
 1997, with its software renderer.
 
 > **Status: work in progress.** The game plays on the Tanmatsu, with sound
-> and music. Known problems: some fade-ins look glitchy, and there is no USB
-> mouse or gamepad support yet.
+> and music, and with a USB mouse, gamepad or keyboard. USB mouse and gamepad
+> support is new and has had little testing.
 
 The app also builds for the Konsool, which is the same hardware.
 
@@ -59,6 +59,15 @@ The keys are Descent's own. The defaults are:
 
 You can change all of them in Options, Controls.
 
+A USB mouse, gamepad or keyboard in the USB-C port also works. The USB port
+starts a few seconds after the game. New pilots have the mouse and the
+joystick turned on; for a pilot made with an older version, turn them on in
+Options, Controls. The mouse steers the ship and has a pointer in the menus.
+The gamepad's defaults are Rebirth's: button 1 fires the primary weapon,
+button 2 the secondary, and the left stick pitches and turns. Assign the
+other buttons, the second stick and the d-pad in Options, Controls,
+Customize joystick.
+
 To stop playing, choose Quit in the main menu: the badge then returns to the
 launcher. The power button also returns to the launcher.
 
@@ -98,7 +107,10 @@ report to the log of the next run. Add `RELEASE=1` to `make build` and
     uses the PPA on the second core to scale and rotate the picture onto
     the 800×480 panel.
   - `sdl12_events.c` converts the BSP's PC scancodes into SDL 1.2 key
-    events.
+    events, and the USB mouse and gamepad into SDL 1.2 mouse and joystick
+    events. `usb_hid.c` runs the USB host with `components/badge_hid`
+    (konsool-HID's, as in tanmatsu-duke3d, changed so that it does not
+    fill the BSP's input queue).
   - `sdl12_audio.c` converts the game's 11025 Hz 8-bit sound to the
     codec's 44100 Hz 16-bit stereo. `audio.c` sends it to the codec.
   - `sdl12_image.c` reads the PCX pictures of the title screens and
@@ -148,6 +160,7 @@ Some parts keep their own licence:
 | libADLMIDI (`components/adlmidi/libADLMIDI`) | GPL-3.0-or-later, with parts under GPL-2.0-or-later, LGPL-2.1-or-later, MIT and BSL-1.0 |
 | libADLMIDI component glue (`components/adlmidi`) | MIT |
 | PPA driver (`components/esp_driver_ppa`, from ESP-IDF) | Apache-2.0 |
+| USB HID host (`components/badge_hid`, from konsool-HID) | MIT, and Unlicense OR CC0-1.0 |
 | Build scaffolding from tanmatsu-template | CC0-1.0 |
 
 The project follows the [REUSE](https://reuse.software/) specification. Run

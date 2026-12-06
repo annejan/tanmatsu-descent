@@ -39,9 +39,29 @@ typedef struct {
 static RTC_NOINIT_ATTR crash_record_t record;
 static const char                     TAG[] = "crashlog";
 
+// The run after a crash has started and reports it (crashlog_pending()).
+#define REPORT_MAGIC (CRASH_MAGIC ^ 0xFFFFFFFFu)
+
 void __real_esp_panic_handler(panic_info_t* info);
 
+static void clear_app_slot(void) {
+    // The launcher leaves the slug of the app to boot in RTC memory, and a
+    // restart keeps it; clear it as bsp_device_restart_to_launcher() does.
+#if CONFIG_BOOTLOADER_RESERVE_RTC_MEM
+    memset(bootloader_common_get_rtc_retain_mem()->custom, 0, sizeof(uint64_t));
+#endif
+}
+
 void __wrap_esp_panic_handler(panic_info_t* info) {
+    if (record.magic == CRASH_MAGIC || record.magic == REPORT_MAGIC) {
+        // Crashed again before the last crash was reported: give up on the
+        // report and restart into the launcher, so that a crash at start-up
+        // cannot loop.
+        record.magic = 0;
+        clear_app_slot();
+        __real_esp_panic_handler(info);
+        return;
+    }
     memset(&record, 0, sizeof(record));
     record.core = info->core;
     if (info->reason != NULL) {
@@ -68,19 +88,23 @@ void __wrap_esp_panic_handler(panic_info_t* info) {
     }
     record.magic = CRASH_MAGIC;
 
-    // Restart into the launcher, not into the game again: a crash during
-    // start-up would otherwise loop. The launcher leaves the slug of the app
-    // to boot in RTC memory, and the restart keeps it; clear it as
-    // bsp_device_restart_to_launcher() does.
-#if CONFIG_BOOTLOADER_RESERVE_RTC_MEM
-    memset(bootloader_common_get_rtc_retain_mem()->custom, 0, sizeof(uint64_t));
-#endif
-
+    // The restart goes into Descent once more, on purpose: the launcher uses
+    // the free RTC memory as heap and would overwrite the record. That run
+    // only writes the report (main.c) and goes to the launcher.
     __real_esp_panic_handler(info);
 }
 
-void crashlog_report(void) {
+bool crashlog_pending(void) {
     if (record.magic != CRASH_MAGIC) {
+        record.magic = 0;  // also clears what RTC memory holds after power-on
+        return false;
+    }
+    record.magic = REPORT_MAGIC;
+    return true;
+}
+
+void crashlog_report(void) {
+    if (record.magic != REPORT_MAGIC) {
         return;
     }
     record.magic = 0;

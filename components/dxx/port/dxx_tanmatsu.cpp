@@ -7,10 +7,13 @@
 
 #include "crashlog.h"
 #include "sdlog.h"
+#include "usb_hid.h"
 
 #include "bsp/device.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_pm.h"
+#include "esp_private/esp_clk.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -75,19 +78,32 @@ static void heartbeat_task(void* arg)
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(2000));
         ESP_LOGI(TAG,
-                 "alive: internal %u free (largest %u), PSRAM %u free (largest %u), game stack %u words left",
+                 "alive: CPU %d MHz, internal %u free (largest %u), PSRAM %u free (largest %u), game stack %u words "
+                 "left",
+                 esp_clk_cpu_freq() / 1000000,
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
                  game_handle ? (unsigned)uxTaskGetStackHighWaterMark(game_handle) : 0u);
         sdlog_sync();
+        // FAT writes a file's size only at fsync or close: without this,
+        // stderr.txt (main.c) is empty after a crash.
+        fsync(fileno(stderr));
     }
 }
 #endif
 
 extern "C" void dxx_tanmatsu_start(void)
 {
+#if CONFIG_PM_ENABLE
+    // The sdkconfig turns on dynamic frequency scaling. A game wants the CPU
+    // at full speed all the time, not scaled down whenever a core idles.
+    static esp_pm_lock_handle_t pm_lock;
+    if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "descent", &pm_lock) == ESP_OK) {
+        esp_pm_lock_acquire(pm_lock);
+    }
+#endif
     heap_caps_register_failed_alloc_callback(alloc_failed);
     crashlog_report();
     crashlog_report_stall();
@@ -101,6 +117,8 @@ extern "C" void dxx_tanmatsu_start(void)
     if (res != pdPASS) {
         ESP_LOGE(TAG, "Could not start the game task");
     }
+    // USB mice, gamepads and keyboards, once the game is under way
+    usb_hid_start();
 #ifndef DXX_RELEASE
     xTaskCreatePinnedToCore(heartbeat_task, "dxx-heartbeat", 3072, nullptr, 2, nullptr, 1);
 #endif
@@ -109,8 +127,10 @@ extern "C" void dxx_tanmatsu_start(void)
 extern "C" void dxx_tanmatsu_quit(void)
 {
     ESP_LOGI(TAG, "Quitting to the launcher");
+    usb_hid_stop();
     fflush(stdout);
     fflush(stderr);
+    fsync(fileno(stderr));  // stderr.txt: FAT writes the size only now
     sdlog_stop();
     bsp_device_restart_to_launcher();
     for (;;) {
