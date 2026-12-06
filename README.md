@@ -63,10 +63,10 @@ A USB mouse, gamepad or keyboard in the USB-C port also works. The USB port
 starts a few seconds after the game. New pilots have the mouse and the
 joystick turned on; for a pilot made with an older version, turn them on in
 Options, Controls. The mouse steers the ship and has a pointer in the menus.
-The gamepad's defaults are Rebirth's: button 1 fires the primary weapon,
-button 2 the secondary, and the left stick pitches and turns. Assign the
-other buttons, the second stick and the d-pad in Options, Controls,
-Customize joystick.
+The gamepad is twin-stick: the right stick pitches and turns, the left
+stick slides left and right and is the throttle. Button 1 fires the primary
+weapon and button 2 the secondary. Assign the other buttons and the d-pad
+in Options, Controls, Customize joystick.
 
 To stop playing, choose Quit in the main menu: the badge then returns to the
 launcher. The power button also returns to the launcher.

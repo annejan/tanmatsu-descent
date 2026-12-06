@@ -231,8 +231,14 @@ dxx_patched_copy(similar/main/playsave.cpp
 # A player file can bind a joystick axis that this build does not have (one
 # from a PC, with more axes): ignore it instead of throwing out_of_range on
 # every frame. Also guards the mouse axes.
+# New pilots: twin-stick defaults for the USB gamepad, as Rebirth gives SDL2
+# game controllers. Right stick pitch (inverted, up is nose up) and turn,
+# left stick slide left/right and throttle. Axes: 0 left x, 1 left y,
+# 2 right x, 3 right y (port/usb_hid.c).
 dxx_patched_copy(similar/main/kconfig.cpp
-    "\tif (value == 255)\n\t\treturn" "\tif (value >= N)\n\t\treturn")
+    "\tif (value == 255)\n\t\treturn" "\tif (value >= N)\n\t\treturn"
+    "\t\t * the axes.\n\t\t */\n\t\t// Pitch up/down\n\t\t0x1,\n\t\t// Invert pitch\n\t\t0x0,\n\t\t// Turn left/right\n\t\t0x0,\n\t\t// Invert turn\n\t\t0x0,\n\t\t// Slide left/right\n\t\t0xff,\n\t\t// Invert slide left/right\n\t\t0x0,\n\t\t// Slide up/down\n\t\t0xff,\n\t\t// Invert slide up/down\n\t\t0x0,\n\t\t// Bank left/right\n\t\t0xff,\n\t\t// Invert bank left/right\n\t\t0x0,\n\t\t// Throttle\n\t\t0xff,"
+    "\t\t * the axes.\n\t\t */\n\t\t// Pitch up/down\n\t\t0x3,\n\t\t// Invert pitch\n\t\t0x1,\n\t\t// Turn left/right\n\t\t0x2,\n\t\t// Invert turn\n\t\t0x0,\n\t\t// Slide left/right\n\t\t0x0,\n\t\t// Invert slide left/right\n\t\t0x0,\n\t\t// Slide up/down\n\t\t0xff,\n\t\t// Invert slide up/down\n\t\t0x0,\n\t\t// Bank left/right\n\t\t0xff,\n\t\t// Invert bank left/right\n\t\t0x0,\n\t\t// Throttle\n\t\t0x1,")
 
 list(APPEND engine_srcs ${GEN}/kconfig.cpp ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp ${GEN}/titles.cpp
     ${GEN}/playsave.cpp

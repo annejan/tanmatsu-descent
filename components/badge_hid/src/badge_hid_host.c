@@ -21,6 +21,8 @@
  * - one mouse and one gamepad: the first interface of each that connects is decoded, the
  *   layouts are replaced only while none is in use, and only that interface's unplug
  *   forgets it;
+ * - the USB host stays installed when the last device is unplugged (it was uninstalled
+ *   with the HID client still registered, which aborted);
  * - button presses and releases are latched (badge_hid_take_state()), so a tap, or a
  *   release and a new press, between two reads of the state is not lost.
  */
@@ -900,8 +902,8 @@ static void hid_client_task(void* arg) {
         if (xQueueReceive(hid_event_queue, &evt_queue, portMAX_DELAY)) {
             if (APP_EVENT == evt_queue.event_group) {
                 // User pressed button
-                usb_host_lib_info_t lib_info;
-                ESP_ERROR_CHECK(usb_host_lib_info(&lib_info));
+                usb_host_lib_info_t lib_info = {0};
+                HID_WARN(usb_host_lib_info(&lib_info));
                 if (lib_info.num_devices == 0) {
                     // End while cycle
                     break;
@@ -919,7 +921,7 @@ static void hid_client_task(void* arg) {
     }
 
     ESP_LOGI(TAG, "HID Driver uninstall");
-    ESP_ERROR_CHECK(hid_host_uninstall());
+    HID_WARN(hid_host_uninstall());
     QueueHandle_t queue = hid_event_queue;
     hid_event_queue     = NULL;  // Nothing may post to it once it is gone
     xQueueReset(queue);
@@ -950,23 +952,30 @@ static void usb_lib_task(void* arg) {
         return;
     }
 
+    // The host stays up until the HID driver has been uninstalled (badge_hid_deinit()), which
+    // deregisters the last client: NO_CLIENTS. ALL_FREE alone only means the last device was
+    // unplugged; leaving then, and uninstalling the host while the HID client is still
+    // registered, aborted the firmware on every unplug.
+    bool freeing = false;
     while (true) {
-        uint32_t event_flags;
+        uint32_t event_flags = 0;
         usb_host_lib_handle_events(portMAX_DELAY, &event_flags);
-        // In this example, there is only one client registered
-        // So, once we deregister the client, this call must succeed with ESP_OK
         if (event_flags & USB_HOST_LIB_EVENT_FLAGS_NO_CLIENTS) {
             // Freeing the devices is not necessarily done by the time this returns: a device that
             // is still being closed leaves ESP_ERR_NOT_FINISHED behind and ALL_FREE follows once
-            // it is gone. Only a real error is worth aborting the firmware over.
+            // it is gone.
             esp_err_t res = usb_host_device_free_all();
             if (res == ESP_ERR_NOT_FINISHED) {
+                freeing = true;
                 continue;  // Wait for USB_HOST_LIB_EVENT_FLAGS_ALL_FREE
             }
-            ESP_ERROR_CHECK(res);
+            if (res != ESP_OK) {
+                ESP_LOGE(TAG, "usb_host_device_free_all failed: %s", esp_err_to_name(res));
+                continue;
+            }
             break;
         }
-        if (event_flags & USB_HOST_LIB_EVENT_FLAGS_ALL_FREE) {
+        if (freeing && (event_flags & USB_HOST_LIB_EVENT_FLAGS_ALL_FREE)) {
             break;
         }
     }
@@ -974,7 +983,7 @@ static void usb_lib_task(void* arg) {
     ESP_LOGI(TAG, "USB shutdown");
     // Clean up USB Host
     vTaskDelay(10);  // Short delay to allow clients clean-up
-    ESP_ERROR_CHECK(usb_host_uninstall());
+    HID_WARN(usb_host_uninstall());
     vTaskDelete(NULL);
 }
 

@@ -138,7 +138,8 @@ void app_main(void) {
     // is a plain global pointer that shares one static stream with stdout,
     // and freopen() on that does not take: point them at a new stream
     // instead. sdlog keeps the console it saw at the start.
-    FILE* engine_log = fopen(DXX_DATA_DIR "/stderr.txt", "w");
+    // A run that only reports a crash keeps the crashed run's stderr.txt.
+    FILE* engine_log = crashed ? NULL : fopen(DXX_DATA_DIR "/stderr.txt", "w");
     if (engine_log != NULL) {
         setvbuf(engine_log, NULL, _IONBF, 0);
         stderr = engine_log;
