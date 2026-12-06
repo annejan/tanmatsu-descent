@@ -59,7 +59,7 @@ The keys are Descent's own. The defaults are:
 
 You can change all of them in Options, Controls.
 
-A USB mouse, gamepad or keyboard in the USB-C port also works. The USB port
+A USB mouse, gamepad or keyboard in the USB-A host port also works. The USB port
 starts a few seconds after the game. New pilots have the mouse and the
 joystick turned on; for a pilot made with an older version, turn them on in
 Options, Controls. The mouse steers the ship and has a pointer in the menus.
