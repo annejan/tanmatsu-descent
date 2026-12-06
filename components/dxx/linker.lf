@@ -14,4 +14,6 @@ entries:
 archive: libdxx.a
 entries:
     if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        # The audio task's output block stays in internal RAM (port/audio.c).
+        audio (default)
         * (dxx_extram_bss)
