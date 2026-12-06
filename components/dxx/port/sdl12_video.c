@@ -9,6 +9,13 @@
 // RGB565, and the flip hands the picture to the PPA task, which scales and
 // rotates it onto the panel while the game draws the next frame into the
 // other of two pictures.
+//
+// The PPA's blending engine does the conversion: it reads the canvas as L8
+// through the palette (components/esp_driver_ppa adds that) and writes the
+// RGB565 picture by DMA. Without the PPA the CPU converts, on core 0. (On
+// core 1 it was no faster: the canvas and the pictures are in PSRAM, and
+// the game slowed down by as much as the conversion took off it, because
+// both cores share the PSRAM bandwidth.)
 
 #include <SDL.h>
 
@@ -16,25 +23,55 @@
 #include <string.h>
 
 #include "display.h"
+#include "driver/ppa.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "sdl12_tanmatsu.h"
 
 static char const TAG[] = "sdl-video";
+
+#ifndef DXX_RELEASE
+static int64_t stat_convert_us;  // 8-bit to RGB565 into the screen (SDL_UpperBlit)
+static int64_t stat_present_us;  // in display_present_async()
+#endif
 
 // The panel is 800x480. Smaller modes are scaled up by the PPA.
 #define MAX_W 800
 #define MAX_H 480
 
-// Kept with each surface: the palette as RGB565.
+// Kept with each surface: the palette as RGB565, and as ARGB8888 for the PPA.
 struct private_hwdata {
     Uint16 lut[256];
+    Uint32 clut[256];
 };
+
+static ppa_client_handle_t blend_client;  // NULL: the CPU converts
 
 static SDL_Surface* screen;
 static Uint16* pictures[2];  // the screen surface's pixels alternate between these
 static int back;              // index of the picture being drawn
 static bool display_ready;
+
+static void convert(Uint16* out, const Uint8* in, const Uint16* lut, int n)
+{
+    // Four pixels at a time: one 32-bit read and two 32-bit writes instead
+    // of four of each. Both buffers are in PSRAM, so the number of accesses
+    // is what costs.
+    int i = 0;
+    if ((((uintptr_t)in | (uintptr_t)out) & 3) == 0) {
+        for (; i + 4 <= n; i += 4) {
+            const uint32_t p = *(const uint32_t*)(in + i);
+            uint32_t* q = (uint32_t*)(out + i);
+            q[0] = lut[p & 0xFF] | ((uint32_t)lut[(p >> 8) & 0xFF] << 16);
+            q[1] = lut[(p >> 16) & 0xFF] | ((uint32_t)lut[p >> 24] << 16);
+        }
+    }
+    for (; i < n; i++) {
+        out[i] = lut[in[i]];
+    }
+}
+
 
 void sdl12_video_size(int* w, int* h)
 {
@@ -150,6 +187,7 @@ int SDL_SetColors(SDL_Surface* s, SDL_Color* colors, int first, int ncolors)
         const SDL_Color c = colors[i];
         p->colors[first + i] = c;
         s->hwdata->lut[first + i] = (Uint16)(((c.r >> 3) << 11) | ((c.g >> 2) << 5) | (c.b >> 3));
+        s->hwdata->clut[first + i] = 0xFF000000u | ((Uint32)c.r << 16) | ((Uint32)c.g << 8) | c.b;
     }
     return 1;
 }
@@ -215,6 +253,7 @@ int SDL_FillRect(SDL_Surface* dst, SDL_Rect* dstrect, Uint32 color)
     if (dst == NULL || !clip(dst, dstrect, &x, &y, &w, &h)) {
         return 0;
     }
+
     for (int row = y; row < y + h; row++) {
         Uint8* line = (Uint8*)dst->pixels + row * dst->pitch;
         if (dst->format->BytesPerPixel == 1) {
@@ -251,22 +290,71 @@ int SDL_UpperBlit(SDL_Surface* src, SDL_Rect* srcrect, SDL_Surface* dst, SDL_Rec
 
     const int sbpp = src->format->BytesPerPixel;
     const int dbpp = dst->format->BytesPerPixel;
+#ifndef DXX_RELEASE
+    const int64_t t0 = esp_timer_get_time();
+#endif
+
+    // The whole canvas to the screen, as gr_flip() does each frame: by the
+    // PPA. The blend takes the canvas as both background and foreground,
+    // with the foreground opaque, so the output is the canvas in RGB565.
+    if (blend_client != NULL && dst == screen && sbpp == 1 && sx == 0 && sy == 0 && dx == 0 && dy == 0 &&
+        w == dst->w && h == dst->h && src->pitch == w) {
+        const ppa_in_pic_blk_config_t in = {
+            .buffer   = src->pixels,
+            .pic_w    = (uint32_t)w,
+            .pic_h    = (uint32_t)h,
+            .block_w  = (uint32_t)w,
+            .block_h  = (uint32_t)h,
+            .blend_cm = PPA_BLEND_COLOR_MODE_A8,  // read as L8 through the table
+        };
+        const ppa_blend_oper_config_t op = {
+            .in_bg = in,
+            .in_fg = in,
+            .out =
+                {
+                    .buffer      = dst->pixels,
+                    .buffer_size = ((size_t)w * h * 2 + 63) & ~(size_t)63,  // display_alloc_buffer()
+                    .pic_w       = (uint32_t)w,
+                    .pic_h       = (uint32_t)h,
+                    .blend_cm    = PPA_BLEND_COLOR_MODE_RGB565,
+                },
+            .bg_alpha_update_mode = PPA_ALPHA_FIX_VALUE,
+            .bg_alpha_fix_val     = 255,
+            .fg_alpha_update_mode = PPA_ALPHA_FIX_VALUE,
+            .fg_alpha_fix_val     = 255,
+            .mode                 = PPA_TRANS_MODE_BLOCKING,
+        };
+        ppa_blend_set_l8_clut(src->hwdata->clut);
+        const esp_err_t res = ppa_do_blend(blend_client, &op);
+        ppa_blend_set_l8_clut(NULL);
+        if (res == ESP_OK) {
+#ifndef DXX_RELEASE
+            stat_convert_us += esp_timer_get_time() - t0;
+#endif
+            return 0;
+        }
+        ESP_LOGW(TAG, "PPA blend failed (%s), converting with the CPU", esp_err_to_name(res));
+        ppa_unregister_client(blend_client);
+        blend_client = NULL;
+    }
+
     for (int row = 0; row < h; row++) {
         const Uint8* in = (const Uint8*)src->pixels + (sy + row) * src->pitch + sx * sbpp;
         Uint8* out = (Uint8*)dst->pixels + (dy + row) * dst->pitch + dx * dbpp;
         if (sbpp == dbpp) {
             memcpy(out, in, (size_t)w * sbpp);
         } else if (sbpp == 1 && dbpp == 2) {
-            const Uint16* lut = src->hwdata->lut;
-            Uint16* o = (Uint16*)out;
-            for (int i = 0; i < w; i++) {
-                o[i] = lut[in[i]];
-            }
+            convert((Uint16*)out, in, src->hwdata->lut, w);
         } else {
             SDL_SetError("Unsupported blit");
             return -1;
         }
     }
+#ifndef DXX_RELEASE
+    if (dst == screen) {
+        stat_convert_us += esp_timer_get_time() - t0;
+    }
+#endif
     return 0;
 }
 
@@ -277,9 +365,37 @@ int SDL_Flip(SDL_Surface* s)
     }
     // display_present_async() returns once the previous picture is on the
     // panel, so the other picture is free to draw into.
+#ifndef DXX_RELEASE
+    const int64_t t0 = esp_timer_get_time();
+#endif
     display_present_async(pictures[back]);
     back ^= 1;
     screen->pixels = pictures[back];
+#ifndef DXX_RELEASE
+    // The frame rate in the log every 5 s (F6 shows the game's own counter),
+    // and where a frame's time goes.
+    static int64_t fps_start;
+    static int     fps_frames;
+    const int64_t  now = esp_timer_get_time();
+    stat_present_us += now - t0;
+    fps_frames++;
+    if (fps_start == 0) {
+        fps_start       = now;
+        stat_convert_us = 0;
+        stat_present_us = 0;
+    } else if (now - fps_start >= 5000000) {
+        const double frame_ms   = (now - fps_start) / 1000.0 / fps_frames;
+        const double convert_ms = stat_convert_us / 1000.0 / fps_frames;
+        const double present_ms = stat_present_us / 1000.0 / fps_frames;
+        ESP_LOGI(TAG, "%.1f fps at %dx%d: %.1f ms a frame, %.1f game, %.1f colour conversion, %.1f waiting for the panel",
+                 1000.0 / frame_ms, screen->w, screen->h, frame_ms, frame_ms - convert_ms - present_ms, convert_ms,
+                 present_ms);
+        fps_start       = now;
+        fps_frames      = 0;
+        stat_convert_us = 0;
+        stat_present_us = 0;
+    }
+#endif
     return 0;
 }
 
@@ -343,6 +459,17 @@ SDL_Surface* SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
     }
     display_ready = true;
     back = 0;
+
+    if (blend_client == NULL) {
+        const ppa_client_config_t config = {
+            .oper_type             = PPA_OPERATION_BLEND,
+            .max_pending_trans_num = 1,
+        };
+        if (ppa_register_client(&config, &blend_client) != ESP_OK) {
+            ESP_LOGW(TAG, "No PPA blend client, converting with the CPU");
+            blend_client = NULL;
+        }
+    }
 
     if (screen == NULL) {
         screen = new_surface(SDL_SWSURFACE | SDL_PREALLOC, width, height, 16, pictures[0]);

@@ -55,6 +55,7 @@ The keys are Descent's own. The defaults are:
 | Tab | Automap |
 | Esc | Menu |
 | Volume keys | Speaker volume |
+| Purple diamond (F6) | Show or hide the frame rate |
 
 You can change all of them in Options, Controls.
 
@@ -91,10 +92,11 @@ report to the log of the next run. Add `RELEASE=1` to `make build` and
 - Rebirth's software renderer only exists on SDL 1.2. `shim/` has the SDL 1.2
   headers from [sdl12-compat](https://github.com/libsdl-org/sdl12-compat),
   and `port/sdl12_*.c` implements the part of SDL 1.2 that the engine uses:
-  - `sdl12_video.c` converts the game's 8-bit picture to RGB565.
-    `display.c` (from tanmatsu-redalert) then uses the P4's Pixel
-    Processing Accelerator (PPA) on the second core to scale and rotate it
-    onto the 800×480 panel.
+  - `sdl12_video.c` converts the game's 8-bit picture to RGB565 with the
+    P4's Pixel Processing Accelerator (PPA): its blending engine reads the
+    picture through the palette. `display.c` (from tanmatsu-redalert) then
+    uses the PPA on the second core to scale and rotate the picture onto
+    the 800×480 panel.
   - `sdl12_events.c` converts the BSP's PC scancodes into SDL 1.2 key
     events.
   - `sdl12_audio.c` converts the game's 11025 Hz 8-bit sound to the
@@ -106,11 +108,17 @@ report to the log of the next run. Add `RELEASE=1` to `make build` and
   that takes the Windows path. `port/music_tanmatsu.cpp` converts each song
   to MIDI with Rebirth's `hmp2mid()` and plays it on
   [libADLMIDI](https://github.com/Wohlstand/libADLMIDI). The audio task on
-  the second core adds the music to the game's sound.
+  the second core adds the music to the game's sound. The OPL3 runs at
+  22050 Hz and is upsampled, which takes about 30% of the second core.
 - `components/adlmidi` builds libADLMIDI (a git submodule) as an ESP-IDF
   component that other badge apps can use. It has only the DOSBox OPL3
   emulator, which runs from IRAM, and only the instrument banks that the app
-  asks for. Its `CMakeLists.txt` lists the options.
+  asks for. It also fixes `adl_setRunAtPcmRate()`, which libADLMIDI ignores
+  when the chips already exist. Its `CMakeLists.txt` lists the options.
+- `components/esp_driver_ppa` is ESP-IDF's PPA driver with one addition:
+  `ppa_blend_set_l8_clut()` lets the blending engine read 8-bit pixels
+  through a colour table (L8), which the driver does not offer yet. The
+  project's copy replaces ESP-IDF's.
 - `components/physfs` builds [PhysicsFS](https://icculus.org/physfs/) (a
   git submodule), which Rebirth uses for all file access.
 - `port/dxx_prefix.h` is included before every engine source. The
@@ -139,6 +147,7 @@ Some parts keep their own licence:
 | PhysicsFS (`components/physfs/physfs`) | Zlib |
 | libADLMIDI (`components/adlmidi/libADLMIDI`) | GPL-3.0-or-later, with parts under GPL-2.0-or-later, LGPL-2.1-or-later, MIT and BSL-1.0 |
 | libADLMIDI component glue (`components/adlmidi`) | MIT |
+| PPA driver (`components/esp_driver_ppa`, from ESP-IDF) | Apache-2.0 |
 | Build scaffolding from tanmatsu-template | CC0-1.0 |
 
 The project follows the [REUSE](https://reuse.software/) specification. Run

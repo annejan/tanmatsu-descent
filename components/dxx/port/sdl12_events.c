@@ -94,7 +94,7 @@ static const scancode_map_t scancode_map[] = {
     {BSP_INPUT_SCANCODE_F3, SDLK_F3},
     {BSP_INPUT_SCANCODE_F4, SDLK_F4},
     {BSP_INPUT_SCANCODE_F5, SDLK_F5},
-    {BSP_INPUT_SCANCODE_F6, SDLK_F6},
+    // F6 (the purple diamond) shows the frame rate: see handle_navigation()
     {BSP_INPUT_SCANCODE_F7, SDLK_F7},
     {BSP_INPUT_SCANCODE_F8, SDLK_F8},
     {BSP_INPUT_SCANCODE_F9, SDLK_F9},
@@ -339,6 +339,12 @@ static void handle_scancode(uint32_t code)
 static void handle_navigation(const bsp_input_event_args_navigation_t* nav)
 {
     switch (nav->key) {
+        case BSP_INPUT_NAVIGATION_KEY_F6:
+            // The purple diamond: Descent uses F6 only in network games.
+            if (nav->state) {
+                dxx_tanmatsu_toggle_fps();
+            }
+            break;
         case BSP_INPUT_NAVIGATION_KEY_SPACE_L:
             push_key(SDLK_LCTRL, nav->state);
             break;

@@ -210,7 +210,8 @@ dxx_patched_copy(similar/main/config.cpp
 
 list(APPEND engine_srcs ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp
     # Uses Rebirth's headers, so it is built like the engine
-    ${CMAKE_CURRENT_LIST_DIR}/port/music_tanmatsu.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/port/music_tanmatsu.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/port/fps_tanmatsu.cpp)
 
 set(port_srcs
     port/dxx_tanmatsu.cpp
@@ -280,4 +281,6 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=exit")
 # Keep a crash report for the next run (port/crashlog.c)
 if(NOT DXX_RELEASE)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
+    # Time the OPL3 emulator for the log (port/music_tanmatsu.cpp)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=_ZN5DBOPL7Handler11GenerateArrEPsPj")
 endif()
