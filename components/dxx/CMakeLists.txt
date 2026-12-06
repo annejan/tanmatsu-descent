@@ -1,0 +1,277 @@
+# DXX-Rebirth (Descent 1) as an ESP-IDF component.
+#
+# The engine sources come from the rebirth/ submodule. Upstream builds with
+# SCons and a configure step; this file lists the sources that a native
+# "d1x=1 opengl=0 sdl2=0" build compiles, and port/dxxsconf.h stands in for
+# the configure result. Rebirth's software renderer only exists on SDL 1.2:
+# shim/ has the SDL 1.2 headers (from sdl12-compat) and port/ implements the
+# part of SDL 1.2 that the engine uses on top of the badge.
+
+set(R ${CMAKE_CURRENT_LIST_DIR}/rebirth)
+set(GEN ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
+if(NOT EXISTS ${R}/SConstruct)
+    message(FATAL_ERROR "DXX-Rebirth is missing. Run: git submodule update --init")
+endif()
+
+set(common_srcs
+    common/2d/2dsline.cpp
+    common/2d/bitblt.cpp
+    common/2d/bitmap.cpp
+    common/2d/box.cpp
+    common/2d/canvas.cpp
+    common/2d/circle.cpp
+    common/2d/disc.cpp
+    common/2d/font.cpp
+    common/2d/gpixel.cpp
+    common/2d/line.cpp
+    common/2d/palette.cpp
+    common/2d/pixel.cpp
+    common/2d/rect.cpp
+    common/2d/rle.cpp
+    common/2d/scalec.cpp
+    common/3d/clipper.cpp
+    common/3d/draw.cpp
+    common/3d/globvars.cpp
+    common/3d/instance.cpp
+    common/3d/matrix.cpp
+    common/3d/points.cpp
+    common/3d/rod.cpp
+    common/3d/setup.cpp
+    common/arch/sdl/event.cpp
+    common/arch/sdl/joy.cpp
+    common/arch/sdl/key.cpp
+    common/arch/sdl/mouse.cpp
+    common/arch/sdl/timer.cpp
+    common/arch/sdl/window.cpp
+    common/main/cglobal.cpp
+    common/main/cli.cpp
+    common/main/cmd.cpp
+    common/main/cvar.cpp
+    common/main/icasemap.cpp
+    common/main/piggy.cpp
+    common/maths/fixc.cpp
+    common/maths/homing.cpp
+    common/maths/rand.cpp
+    common/maths/tables.cpp
+    common/maths/vecmat.cpp
+    common/mem/mem.cpp
+    common/misc/error.cpp
+    common/misc/hmp.cpp
+    common/misc/ignorecase.cpp
+    common/misc/physfsrwops.cpp
+    common/misc/physfsx.cpp
+    common/misc/strutil.cpp
+    common/misc/vgrphys.cpp
+    common/misc/vgwphys.cpp
+    common/texmap/ntmap.cpp
+    common/texmap/scanline.cpp
+    common/texmap/tmapflat.cpp
+)
+
+set(d1x_srcs
+    d1x-rebirth/main/custom.cpp
+    d1x-rebirth/main/movie.cpp
+    d1x-rebirth/main/snddecom.cpp
+    d2x-rebirth/libmve/decoder16.cpp
+    d2x-rebirth/libmve/decoder8.cpp
+    d2x-rebirth/libmve/mve_audio.cpp
+    d2x-rebirth/libmve/mvelib.cpp
+    d2x-rebirth/libmve/mveplay.cpp
+    similar/2d/palette.cpp
+    similar/2d/pcx.cpp
+    similar/3d/interp.cpp
+    similar/arch/sdl/digi.cpp
+    similar/arch/sdl/digi_audio.cpp
+    similar/arch/sdl/init.cpp
+    similar/main/ai.cpp
+    similar/main/aipath.cpp
+    similar/main/automap.cpp
+    similar/main/bm.cpp
+    similar/main/bmread.cpp
+    similar/main/cntrlcen.cpp
+    similar/main/collide.cpp
+    similar/main/config.cpp
+    similar/main/console.cpp
+    similar/main/controls.cpp
+    similar/main/credits.cpp
+    similar/main/digiobj.cpp
+    similar/main/effects.cpp
+    similar/main/endlevel.cpp
+    similar/main/fireball.cpp
+    similar/main/fuelcen.cpp
+    similar/main/fvi.cpp
+    similar/main/game.cpp
+    similar/main/gamecntl.cpp
+    similar/main/gamefont.cpp
+    similar/main/gamemine.cpp
+    similar/main/gamerend.cpp
+    similar/main/gamesave.cpp
+    similar/main/gameseg.cpp
+    similar/main/gameseq.cpp
+    similar/main/gauges.cpp
+    similar/main/hostage.cpp
+    similar/main/hud.cpp
+    similar/main/iff.cpp
+    similar/main/inferno.cpp
+    similar/main/kconfig.cpp
+    similar/main/kmatrix.cpp
+    similar/main/laser.cpp
+    similar/main/lighting.cpp
+    similar/main/mglobal.cpp
+    similar/main/mission.cpp
+    similar/main/morph.cpp
+    similar/main/multi.cpp
+    similar/main/multibot.cpp
+    similar/main/net_udp.cpp
+    similar/main/newdemo.cpp
+    similar/main/newmenu.cpp
+    similar/main/object.cpp
+    similar/main/paging.cpp
+    similar/main/physics.cpp
+    similar/main/piggy.cpp
+    similar/main/player.cpp
+    similar/main/playsave.cpp
+    similar/main/polyobj.cpp
+    similar/main/powerup.cpp
+    similar/main/render.cpp
+    similar/main/robot.cpp
+    similar/main/scores.cpp
+    similar/main/segment.cpp
+    similar/main/slew.cpp
+    similar/main/state.cpp
+    similar/main/switch.cpp
+    similar/main/terrain.cpp
+    similar/main/texmerge.cpp
+    similar/main/text.cpp
+    similar/main/titles.cpp
+    similar/main/vclip.cpp
+    similar/main/vers_id.cpp
+    similar/main/wall.cpp
+    similar/main/weapon.cpp
+    similar/misc/args.cpp
+    similar/misc/physfsx.cpp
+)
+
+set(engine_srcs "")
+foreach(f ${common_srcs} ${d1x_srcs})
+    list(APPEND engine_srcs ${R}/${f})
+endforeach()
+
+# Build a patched copy of the upstream source file ${rel}. The other
+# arguments are pairs of text to find and text to put in its place. If
+# upstream changes and a text is not found, the configure step stops.
+function(dxx_patched_copy rel)
+    file(READ ${R}/${rel} text)
+    set(pairs ${ARGN})
+    list(LENGTH pairs n)
+    math(EXPR last "${n} - 1")
+    foreach(i RANGE 0 ${last} 2)
+        math(EXPR j "${i} + 1")
+        list(GET pairs ${i} from)
+        list(GET pairs ${j} to)
+        string(FIND "${text}" "${from}" at)
+        if(at EQUAL -1)
+            message(FATAL_ERROR "${rel} changed upstream: \"${from}\" is gone. Check the patch in ${CMAKE_CURRENT_LIST_FILE}")
+        endif()
+        string(REPLACE "${from}" "${to}" text "${text}")
+    endforeach()
+    get_filename_component(name ${rel} NAME)
+    file(WRITE ${GEN}/${name}.new "${text}")
+    configure_file(${GEN}/${name}.new ${GEN}/${name} COPYONLY)
+endfunction()
+
+# similar/arch/sdl/gr.cpp, the SDL 1.2 video backend, defines
+# gr_palette_load() without the const that palette.h declares (upstream only
+# builds the OpenGL one these days).
+dxx_patched_copy(similar/arch/sdl/gr.cpp
+    "void gr_palette_load( palette_array_t &pal )" "void gr_palette_load(const palette_array_t &pal)")
+
+# Without SDL_mixer, Rebirth plays the built-in HMP music only on Windows.
+# Take the Windows paths on the badge too: port/dxx_songs_midi.h and
+# port/music_tanmatsu.cpp.
+dxx_patched_copy(similar/main/songs.cpp
+    "#include <memory>\n" "#include <memory>\n#include \"dxx_songs_midi.h\"\n"
+    "#ifdef _WIN32\n" "#if defined(_WIN32) || DXX_TANMATSU_MIDI\n"
+    "#if defined(_WIN32) || DXX_USE_SDLMIXER\n" "#if defined(_WIN32) || DXX_TANMATSU_MIDI || DXX_USE_SDLMIXER\n"
+    "#if defined(_WIN32)\n" "#if defined(_WIN32) || DXX_TANMATSU_MIDI\n"
+    # Without SDL_mixer, SndDisableSdlMixer is always true, and this turns
+    # built-in music off everywhere but on Windows.
+    "#ifndef _WIN32\n" "#if !defined(_WIN32) && !DXX_TANMATSU_MIDI\n")
+# ... and offer "Built-in/Addon music" in the sound options.
+dxx_patched_copy(similar/main/menu.cpp
+    "#if DXX_USE_SDLMIXER || defined(_WIN32)\n" "#if DXX_USE_SDLMIXER || defined(_WIN32) || DXX_TANMATSU_MIDI\n")
+
+list(APPEND engine_srcs ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp
+    # Uses Rebirth's headers, so it is built like the engine
+    ${CMAKE_CURRENT_LIST_DIR}/port/music_tanmatsu.cpp)
+
+set(port_srcs
+    port/dxx_tanmatsu.cpp
+    port/sdl12_core.c
+    port/sdl12_video.c
+    port/sdl12_events.c
+    port/sdl12_audio.c
+    port/sdl12_image.c
+    port/display.c
+    port/audio.c
+    port/crashlog.c
+    port/sdlog.c
+)
+
+idf_component_register(
+    SRCS ${engine_srcs} ${port_srcs}
+    INCLUDE_DIRS port
+    PRIV_INCLUDE_DIRS shim ${R}/common/include ${R}/common/main ${R} ${R}/d1x-rebirth/main ${GEN}
+    PRIV_REQUIRES physfs adlmidi badge-bsp bootloader_support esp_driver_i2s esp_netif lwip esp_lcd esp_driver_ppa esp_mm esp_timer
+    LDFRAGMENTS linker.lf
+)
+
+# similar/main/kconfig.cpp includes a table of which control is above, below,
+# left and right of which in the controls menu. Upstream's SCons file makes it
+# from the preprocessed kconfig.ui-table.cpp with a Python script; do the same.
+add_custom_command(
+    OUTPUT ${GEN}/kconfig.udlr.h
+    COMMAND ${CMAKE_CXX_COMPILER} -E -std=gnu++23 -DDXX_BUILD_DESCENT=1
+            -DDXX_KCONFIG_UI_ENUM=DXX_KCONFIG_UI_ENUM -DDXX_KCONFIG_UI_LABEL=DXX_KCONFIG_UI_LABEL -Dkc_item=kc_item
+            -I${CMAKE_CURRENT_LIST_DIR}/port -I${R}/common/include -I${R}/common/main -I${R} -I${R}/d1x-rebirth/main
+            ${R}/similar/main/kconfig.ui-table.cpp -o ${GEN}/kconfig.ui-table.i
+    COMMAND ${python} ${R}/similar/main/generate-kconfig-udlr.py ${GEN}/kconfig.ui-table.i ${GEN}/kconfig.udlr.h
+    DEPENDS ${R}/similar/main/kconfig.ui-table.cpp ${R}/similar/main/generate-kconfig-udlr.py
+    VERBATIM
+)
+add_custom_target(dxx_kconfig_udlr DEPENDS ${GEN}/kconfig.udlr.h)
+add_dependencies(${COMPONENT_LIB} dxx_kconfig_udlr)
+set_property(SOURCE ${R}/similar/main/kconfig.cpp APPEND PROPERTY OBJECT_DEPENDS ${GEN}/kconfig.udlr.h)
+
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    DXX_BUILD_DESCENT=1
+    DXX_USE_SHAREPATH=0
+    NDEBUG
+    RELEASE
+    PHYSFS_DEPRECATED=
+    __STDC_FORMAT_MACROS
+    # Upstream's version as major,minor,micro (common/main/vers_id.h)
+    "DXX_VERSION_SEQ=0,61,0"
+    # Built-in music through libADLMIDI (port/music_tanmatsu.cpp)
+    DXX_TANMATSU_MIDI=1
+)
+# What upstream's SCons file puts on the command line of a few files.
+set_property(SOURCE ${R}/similar/main/inferno.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    DXX_git_commit=tanmatsu DXX_git_describe=tanmatsu)
+# " Tanmatsu" after the name in the version string
+set_property(SOURCE ${R}/similar/main/vers_id.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+    "DESCENT_VERSION_EXTRA=84,97,110,109,97,116,115,117")
+
+set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS
+    "-std=gnu++23;-funsigned-char;-w;-include;${CMAKE_CURRENT_LIST_DIR}/port/dxx_prefix.h")
+set_property(SOURCE ${R}/similar/main/kconfig.cpp APPEND PROPERTY COMPILE_OPTIONS -include ${GEN}/kconfig.udlr.h)
+
+target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
+
+# exit() goes back to the launcher (port/dxx_tanmatsu.cpp)
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=exit")
+# Keep a crash report for the next run (port/crashlog.c)
+if(NOT DXX_RELEASE)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
+endif()

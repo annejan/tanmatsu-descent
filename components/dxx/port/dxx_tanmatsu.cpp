@@ -1,0 +1,160 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Starts DXX-Rebirth on its own task and gives it a way out.
+
+#include "dxx_tanmatsu.h"
+
+#include "crashlog.h"
+#include "sdlog.h"
+
+#include "bsp/device.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/task.h"
+
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <unistd.h>
+
+static const char TAG[] = "descent";
+
+// similar/main/inferno.cpp
+int main(int argc, char* argv[]);
+
+// The renderer recurses through the level's segments; the stack lives in
+// PSRAM.
+#define GAME_STACK_SIZE (256 * 1024)
+
+static TaskHandle_t game_handle = nullptr;
+
+static void game_task(void* arg)
+{
+    (void)arg;
+    // PhysicsFS takes the base directory from argv[0], and the game keeps
+    // its settings, pilots and saved games in $D1X_REBIRTH_HOME. Both are
+    // the data directory, which is also where the game looks for
+    // descent.hog and descent.pig.
+    setenv("D1X_REBIRTH_HOME", DXX_DATA_DIR "/", 1);
+    // PhysicsFS needs a home directory, or PHYSFS_init() fails.
+    setenv("HOME", DXX_DATA_DIR, 1);
+    static char arg0[] = DXX_DATA_DIR "/d1x-rebirth";
+    static char* argv[] = {arg0, nullptr};
+
+    ESP_LOGI(TAG, "Starting Descent, data in %s", DXX_DATA_DIR);
+    sdlog_flush();
+    int result = main(1, argv);
+    ESP_LOGI(TAG, "Descent returned %d", result);
+    dxx_tanmatsu_quit();
+}
+
+// A failed allocation is logged at once: what was asked for, and what was
+// left.
+static void alloc_failed(size_t size, uint32_t caps, const char* function)
+{
+    ESP_LOGW(TAG,
+             "Allocation of %u bytes (caps 0x%x) failed in %s; internal %u free (largest %u), PSRAM %u free",
+             (unsigned)size,
+             (unsigned)caps,
+             function ? function : "?",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
+#ifndef DXX_RELEASE
+// Every two seconds: is the game task alive, and how much memory is left.
+static void heartbeat_task(void* arg)
+{
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        ESP_LOGI(TAG,
+                 "alive: internal %u free (largest %u), PSRAM %u free (largest %u), game stack %u words left",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
+                 game_handle ? (unsigned)uxTaskGetStackHighWaterMark(game_handle) : 0u);
+        sdlog_sync();
+    }
+}
+#endif
+
+extern "C" void dxx_tanmatsu_start(void)
+{
+    heap_caps_register_failed_alloc_callback(alloc_failed);
+    crashlog_report();
+    crashlog_report_stall();
+    esp_reset_reason_t reason = esp_reset_reason();
+    if (reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT) {
+        ESP_LOGW(TAG, "The previous run crashed (reset reason %d)", (int)reason);
+    }
+
+    BaseType_t res = xTaskCreatePinnedToCoreWithCaps(
+        game_task, "descent", GAME_STACK_SIZE, nullptr, 5, &game_handle, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (res != pdPASS) {
+        ESP_LOGE(TAG, "Could not start the game task");
+    }
+#ifndef DXX_RELEASE
+    xTaskCreatePinnedToCore(heartbeat_task, "dxx-heartbeat", 3072, nullptr, 2, nullptr, 1);
+#endif
+}
+
+extern "C" void dxx_tanmatsu_quit(void)
+{
+    ESP_LOGI(TAG, "Quitting to the launcher");
+    fflush(stdout);
+    fflush(stderr);
+    sdlog_stop();
+    bsp_device_restart_to_launcher();
+    for (;;) {
+        vTaskDelay(portMAX_DELAY);
+    }
+}
+
+// The game calls exit() when it is done or gives up. On the badge that means
+// going back to the launcher (linked with -Wl,--wrap=exit).
+extern "C" [[noreturn]] void __wrap_exit(int status)
+{
+    ESP_LOGI(TAG, "exit(%d)", status);
+    dxx_tanmatsu_quit();
+    for (;;) {
+    }
+}
+
+// Demo recordings carry a description of the build (similar/main/newdemo.cpp,
+// nd_rbe()). Upstream's SCons file defines these in vers_id.cpp.
+extern const char g_descent_CPPFLAGS[] = "";
+extern const char g_descent_CXX[] = "riscv32-esp-elf-g++";
+extern const char g_descent_CXXFLAGS[] = "";
+extern const char g_descent_CXX_version[] = __VERSION__;
+extern const char g_descent_LINKFLAGS[] = "";
+extern const char g_descent_git_diffstat[] = "";
+extern const char g_descent_git_status[] = "";
+
+// The movie player sleeps with nanosleep(), which ESP-IDF's libc does not
+// have. usleep() sleeps through FreeRTOS and busy-waits the remainder.
+extern "C" int nanosleep(const struct timespec* req, struct timespec* rem)
+{
+    if (req == nullptr || req->tv_nsec < 0 || req->tv_nsec >= 1000000000L) {
+        errno = EINVAL;
+        return -1;
+    }
+    uint64_t us = (uint64_t)req->tv_sec * 1000000u + (uint64_t)req->tv_nsec / 1000u;
+    while (us > 0) {
+        useconds_t chunk = us > 1000000u ? 1000000u : (useconds_t)us;
+        usleep(chunk);
+        us -= chunk;
+    }
+    if (rem != nullptr) {
+        rem->tv_sec = 0;
+        rem->tv_nsec = 0;
+    }
+    return 0;
+}

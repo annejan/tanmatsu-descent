@@ -1,0 +1,89 @@
+version = 1
+
+# Descent for Tanmatsu is licensed like DXX-Rebirth: the GPL version 3, with
+# the additional permission that Rebirth's COPYING.txt gives for the parts of
+# the code that are under the original Parallax licence
+# (LICENSES/LicenseRef-Parallax.txt). The root LICENSE file is Rebirth's
+# COPYING.txt. Source files carry their own SPDX headers; this file covers
+# the rest.
+
+# The app, its build glue and its metadata.
+[[annotations]]
+path = [
+    "main/**",
+    "metadata/**",
+    "components/dxx/**",
+    "components/physfs/CMakeLists.txt",
+    "README.md",
+    "REUSE.toml",
+    ".gitmodules",
+    ".github/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Rebirth's licence text, with the Parallax licence.
+[[annotations]]
+path = ["LICENSE", "metadata/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = ["1993-1998 Parallax Software Corporation", "DXX-Rebirth contributors"]
+SPDX-License-Identifier = "GPL-3.0-only AND LicenseRef-Parallax"
+
+# DXX-Rebirth, a git submodule: https://github.com/dxx-rebirth/dxx-rebirth
+[[annotations]]
+path = "components/dxx/rebirth/**"
+precedence = "closest"
+SPDX-FileCopyrightText = ["1993-1998 Parallax Software Corporation", "DXX-Rebirth contributors"]
+SPDX-License-Identifier = "GPL-3.0-only AND LicenseRef-Parallax"
+
+# The SDL 1.2 headers, from sdl12-compat.
+[[annotations]]
+path = "components/dxx/shim/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "1997-2026 Sam Lantinga"
+SPDX-License-Identifier = "Zlib"
+
+# PhysicsFS, a git submodule: https://github.com/icculus/physfs
+[[annotations]]
+path = "components/physfs/physfs/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2001-2022 Ryan C. Gordon and others"
+SPDX-License-Identifier = "Zlib"
+
+# libADLMIDI, a git submodule: https://github.com/Wohlstand/libADLMIDI
+# Mostly GPL-3.0-or-later; the emulators, sequencer, file formats and
+# containers have the other licences its README lists.
+[[annotations]]
+path = "components/adlmidi/libADLMIDI/**"
+precedence = "closest"
+SPDX-FileCopyrightText = ["2010-2014 Joel Yliluoma", "2015-2026 Vitaly Novichkov and contributors"]
+SPDX-License-Identifier = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND MIT AND BSL-1.0"
+
+# The libADLMIDI ESP-IDF component glue, made to be shared with other badge
+# apps.
+[[annotations]]
+path = ["components/adlmidi/CMakeLists.txt", "components/adlmidi/linker.lf"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "MIT"
+
+# The build scaffolding comes from Nicolai Electronics' tanmatsu-template,
+# which is CC0-1.0.
+[[annotations]]
+path = [
+    "Makefile",
+    "CMakeLists.txt",
+    "env",
+    "esp_idf_project_configuration.json",
+    "dependencies.lock",
+    ".clang-format",
+    ".clangd",
+    ".gitignore",
+    ".vscode.template/**",
+    "partition_tables/**",
+    "sdkconfigs/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2024 Nicolai Electronics", "2026 Anne Jan Brouwer"]
+SPDX-License-Identifier = "CC0-1.0"

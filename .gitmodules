@@ -1,0 +1,9 @@
+[submodule "components/dxx/rebirth"]
+	path = components/dxx/rebirth
+	url = https://github.com/dxx-rebirth/dxx-rebirth.git
+[submodule "components/physfs/physfs"]
+	path = components/physfs/physfs
+	url = https://github.com/icculus/physfs.git
+[submodule "components/adlmidi/libADLMIDI"]
+	path = components/adlmidi/libADLMIDI
+	url = https://github.com/Wohlstand/libADLMIDI.git
