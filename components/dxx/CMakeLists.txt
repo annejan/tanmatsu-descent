@@ -91,7 +91,6 @@ set(d1x_srcs
     similar/main/bmread.cpp
     similar/main/cntrlcen.cpp
     similar/main/collide.cpp
-    similar/main/config.cpp
     similar/main/console.cpp
     similar/main/controls.cpp
     similar/main/credits.cpp
@@ -202,7 +201,14 @@ dxx_patched_copy(similar/main/songs.cpp
 dxx_patched_copy(similar/main/menu.cpp
     "#if DXX_USE_SDLMIXER || defined(_WIN32)\n" "#if DXX_USE_SDLMIXER || defined(_WIN32) || DXX_TANMATSU_MIDI\n")
 
-list(APPEND engine_srcs ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp
+# The default resolution is the panel's own 800x480 (5:3), not 1024x768,
+# which the badge does not have (the game then falls back to 640x480).
+dxx_patched_copy(similar/main/config.cpp
+    "CGameCfg.ResolutionX = 1024" "CGameCfg.ResolutionX = 800"
+    "CGameCfg.ResolutionY = 768" "CGameCfg.ResolutionY = 480"
+    "CGameCfg.AspectY = 4" "CGameCfg.AspectY = 5")
+
+list(APPEND engine_srcs ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp
     # Uses Rebirth's headers, so it is built like the engine
     ${CMAKE_CURRENT_LIST_DIR}/port/music_tanmatsu.cpp)
 
