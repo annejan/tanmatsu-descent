@@ -16,9 +16,15 @@ void usb_hid_start(void);
 /// Turns the USB host port's power off, before going back to the launcher.
 void usb_hid_stop(void);
 
+/// Buttons as they are now, and which were pressed and which released since
+/// the last poll (both, for a tap or a release and a new press in between)
+typedef struct {
+    uint32_t now, pressed, released;
+} usb_hid_buttons_t;
+
 /// What the mouse did since the last call. False when nothing changed.
-/// `buttons`: bit 0 left, bit 1 right, bit 2 middle.
-bool usb_hid_poll_mouse(int* dx, int* dy, int* wheel, uint8_t* buttons);
+/// Buttons: bit 0 left, bit 1 right, bit 2 middle.
+bool usb_hid_poll_mouse(int* dx, int* dy, int* wheel, usb_hid_buttons_t* buttons);
 
 #define USB_HID_PAD_AXES    4   // left x, left y, right x, right y
 #define USB_HID_PAD_BUTTONS 32  // as the pad numbers them
@@ -27,7 +33,7 @@ typedef struct {
     bool     connected;
     int16_t  axis[USB_HID_PAD_AXES];  // -32768 to 32767, positive is right and down
     uint8_t  hat;                     // SDL_HAT_* bits, from the d-pad
-    uint32_t buttons;                 // bit n: the pad's button n + 1
+    usb_hid_buttons_t buttons;        // bit n: the pad's button n + 1
 } usb_hid_pad_t;
 
 /// The gamepad as it is now. False when nothing changed since the last call.

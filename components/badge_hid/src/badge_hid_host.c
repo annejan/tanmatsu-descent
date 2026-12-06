@@ -16,7 +16,13 @@
  * - the space bar of a USB keyboard also sends the navigation event that the badge's
  *   own space bars send;
  * - a USB call that fails logs and gives up on that device or on the host, instead of
- *   aborting the firmware.
+ *   aborting the firmware;
+ * - unplugging a mouse or a keyboard releases what it held;
+ * - one mouse and one gamepad: the first interface of each that connects is decoded, the
+ *   layouts are replaced only while none is in use, and only that interface's unplug
+ *   forgets it;
+ * - button presses and releases are latched (badge_hid_take_state()), so a tap, or a
+ *   release and a new press, between two reads of the state is not lost.
  */
 
 #include "badge_hid_host.h"
@@ -69,6 +75,49 @@ void badge_hid_get_state(badge_hid_state_t* out) {
     taskENTER_CRITICAL(&hid_state_lock);
     memcpy(out, (const void*)&hid_state, sizeof(*out));
     taskEXIT_CRITICAL(&hid_state_lock);
+}
+
+void badge_hid_take_state(badge_hid_state_t* out, bool mouse, bool gamepad) {
+    if (out == NULL) {
+        return;
+    }
+    taskENTER_CRITICAL(&hid_state_lock);
+    memcpy(out, (const void*)&hid_state, sizeof(*out));
+    if (mouse) {
+        hid_state.mouse_pressed  = 0;
+        hid_state.mouse_released = 0;
+    }
+    if (gamepad) {
+        hid_state.gamepad_pressed  = 0;
+        hid_state.gamepad_released = 0;
+    }
+    taskEXIT_CRITICAL(&hid_state_lock);
+}
+
+/// The interfaces whose reports are decoded as the mouse and as the gamepad, or NULL. The
+/// first of each that connects is the one; others are ignored until it is unplugged.
+static hid_host_device_handle_t mouse_handle   = NULL;
+static hid_host_device_handle_t gamepad_handle = NULL;
+
+/// The keyboard that sent the last report: its held keys are the ones in prev_keys
+static hid_host_device_handle_t keyboard_handle = NULL;
+
+/// The interface being set up in hid_host_device_event(), and whether it was unplugged while
+/// that ran (the DISCONNECTED callback runs on a task of higher priority). A handle that is
+/// gone, and freed, must not become mouse_handle or gamepad_handle.
+static hid_host_device_handle_t connecting      = NULL;
+static bool                     connecting_gone = false;
+
+/// Make `handle` the one in `slot`, unless it was unplugged while it was being set up
+static bool claim_handle(hid_host_device_handle_t* slot, hid_host_device_handle_t handle) {
+    taskENTER_CRITICAL(&hid_state_lock);
+    const bool ok = connecting == handle && !connecting_gone;
+    if (ok) {
+        *slot = handle;
+    }
+    connecting = NULL;
+    taskEXIT_CRITICAL(&hid_state_lock);
+    return ok;
 }
 
 static void print_report_descriptor(const uint8_t* const desc, const int desc_len) {
@@ -154,11 +203,16 @@ static void hid_host_mouse_report_callback(const uint8_t* const data, const int 
     }
 
     mouse_report_t mouse_report = handle_mouse_event(data, length);
+    if (!mouse_report.valid) {
+        return;  // not a mouse report: keep the buttons as they are
+    }
 
     taskENTER_CRITICAL(&hid_state_lock);
     hid_state.sequence++;
-    hid_state.mouse_seen    = true;
-    hid_state.mouse         = mouse_report;
+    hid_state.mouse_seen     = true;
+    hid_state.mouse_pressed  |= mouse_report.buttons.val & ~hid_state.mouse.buttons.val;
+    hid_state.mouse_released |= hid_state.mouse.buttons.val & ~mouse_report.buttons.val;
+    hid_state.mouse           = mouse_report;
     hid_state.mouse_x      += mouse_report.x_displacement;
     hid_state.mouse_y      += mouse_report.y_displacement;
     hid_state.mouse_tilt   += mouse_report.tilt;
@@ -299,8 +353,10 @@ static void hid_host_generic_report_callback(const uint8_t* const data, const in
 
     taskENTER_CRITICAL(&hid_state_lock);
     hid_state.sequence++;
-    hid_state.gamepad_seen = true;
-    hid_state.gamepad      = rpt;
+    hid_state.gamepad_pressed  |= rpt.usage_buttons & ~hid_state.gamepad.usage_buttons;
+    hid_state.gamepad_released |= hid_state.gamepad.usage_buttons & ~rpt.usage_buttons;
+    hid_state.gamepad_seen      = true;
+    hid_state.gamepad           = rpt;
     taskEXIT_CRITICAL(&hid_state_lock);
 
     emit_button_changes(rpt.buttons.val);
@@ -561,6 +617,27 @@ static inline bool key_found(const uint8_t* const src, uint8_t key, unsigned int
     return false;
 }
 
+/// The keys and modifiers the keyboard holds down, from its last report
+static uint8_t prev_keys[HID_KEYBOARD_KEY_MAX] = {0};
+static uint8_t prev_modifiers                  = 0;
+
+/// The keyboard is gone: release what it held, or the game keeps it pressed for good.
+static void keyboard_release_all(void) {
+    for (int bit = 0; bit < 8; bit++) {
+        if (prev_modifiers & (1u << bit)) {
+            send_scancode(modifier_scancodes[bit], false);
+        }
+    }
+    prev_modifiers = 0;
+    for (int i = 0; i < HID_KEYBOARD_KEY_MAX; i++) {
+        if (prev_keys[i] > HID_KEY_ERROR_UNDEFINED) {
+            key_event_t key_event = {.key_code = prev_keys[i], .modifier = 0, .state = KEY_STATE_RELEASED};
+            key_event_callback(&key_event);
+        }
+        prev_keys[i] = 0;
+    }
+}
+
 static void hid_host_keyboard_report_callback(const uint8_t* data, size_t length) {
     hid_keyboard_input_report_boot_t* kb_report = (hid_keyboard_input_report_boot_t*)data;
 
@@ -569,9 +646,7 @@ static void hid_host_keyboard_report_callback(const uint8_t* data, size_t length
         return;
     }
 
-    static uint8_t prev_keys[HID_KEYBOARD_KEY_MAX] = {0};
-    static uint8_t prev_modifiers                  = 0;
-    key_event_t    key_event;
+    key_event_t key_event;
 
     // Too many keys at once: the report says so in every slot and holds no real state. Treating
     // it as one would release every held key.
@@ -631,13 +706,13 @@ static void hid_host_interface_callback(hid_host_device_handle_t         hid_dev
 
             // print_report_descriptor(hid_device_handle);
 
-            if (HID_SUBCLASS_BOOT_INTERFACE == dev_params.sub_class) {
-                if (HID_PROTOCOL_KEYBOARD == dev_params.proto) {
-                    hid_host_keyboard_report_callback(data, data_length);
-                } else if (HID_PROTOCOL_MOUSE == dev_params.proto) {
-                    hid_host_mouse_report_callback(data, data_length);
-                }
-            } else {
+            if (hid_device_handle == mouse_handle) {
+                hid_host_mouse_report_callback(data, data_length);
+            } else if (HID_SUBCLASS_BOOT_INTERFACE == dev_params.sub_class &&
+                       HID_PROTOCOL_KEYBOARD == dev_params.proto) {
+                keyboard_handle = hid_device_handle;
+                hid_host_keyboard_report_callback(data, data_length);
+            } else if (hid_device_handle == gamepad_handle) {
                 hid_host_generic_report_callback(data, data_length);
             }
 
@@ -645,13 +720,31 @@ static void hid_host_interface_callback(hid_host_device_handle_t         hid_dev
         case HID_HOST_INTERFACE_EVENT_DISCONNECTED:
             ESP_LOGI(TAG, "HID Device, protocol '%s' DISCONNECTED", hid_proto_name_str[dev_params.proto]);
             HID_WARN(hid_host_device_close(hid_device_handle));
-            release_held_buttons();
+            if (hid_device_handle == keyboard_handle) {
+                // Only the keyboard whose keys prev_keys holds: another one may still hold keys
+                keyboard_handle = NULL;
+                keyboard_release_all();
+            }
+            if (hid_device_handle == gamepad_handle) {
+                release_held_buttons();
+            }
             taskENTER_CRITICAL(&hid_state_lock);
+            if (hid_device_handle == connecting) {
+                connecting_gone = true;
+            }
             hid_state.sequence++;
             hid_state.device_connected = false;
-            if (HID_SUBCLASS_BOOT_INTERFACE != dev_params.sub_class) {
+            if (hid_device_handle == mouse_handle) {
+                // The mouse is gone: let go of its buttons.
+                mouse_handle                 = NULL;
+                hid_state.mouse_released    |= hid_state.mouse.buttons.val;
+                hid_state.mouse.buttons.val  = 0;
+            }
+            if (hid_device_handle == gamepad_handle) {
                 // The pad is gone: forget its last report, so a keyboard that connects later does
                 // not bring a stale stick position back to life.
+                gamepad_handle               = NULL;
+                hid_state.gamepad_released  |= hid_state.gamepad.usage_buttons;
                 hid_state.gamepad_seen = false;
                 memset((void*)&hid_state.gamepad, 0, sizeof(hid_state.gamepad));
                 hid_state.gamepad.lx = hid_state.gamepad.ly = 128;
@@ -702,6 +795,11 @@ static void hid_host_device_event(hid_host_device_handle_t hid_device_handle, co
         case HID_HOST_DRIVER_EVENT_CONNECTED:
             ESP_LOGI(TAG, "HID Device, protocol '%s' CONNECTED", hid_proto_name_str[dev_params.proto]);
 
+            taskENTER_CRITICAL(&hid_state_lock);
+            connecting      = hid_device_handle;
+            connecting_gone = false;
+            taskEXIT_CRITICAL(&hid_state_lock);
+
             const hid_host_device_config_t dev_config = {.callback = hid_host_interface_callback, .callback_arg = NULL};
             HID_CHECK(hid_host_device_open(hid_device_handle, &dev_config));
 
@@ -739,12 +837,33 @@ static void hid_host_device_event(hid_host_device_handle_t hid_device_handle, co
             size_t         desc_len = 0;
             const uint8_t* desc     = hid_host_get_report_descriptor(hid_device_handle, &desc_len);
 
-            HID_WARN(decode_descriptor_register_driver(desc, desc_len, dev_params.proto, info.VID, info.PID));
+            // The layouts are replaced only while no mouse or pad uses them, so no report is
+            // decoded with a half-copied layout; the handle is set after the copy.
+            bool is_gamepad = false;
+            if (HID_PROTOCOL_KEYBOARD == dev_params.proto) {
+                decode_descriptor_register_driver(desc, desc_len, dev_params.proto, info.VID, info.PID);
+            } else if (HID_PROTOCOL_MOUSE == dev_params.proto) {
+                if (mouse_handle != NULL) {
+                    ESP_LOGW(TAG, "A mouse is already in use, ignoring this one");
+                } else if (decode_descriptor_register_driver(desc, desc_len, dev_params.proto, info.VID,
+                                                             info.PID) == ESP_OK &&
+                           !claim_handle(&mouse_handle, hid_device_handle)) {
+                    ESP_LOGW(TAG, "The mouse was unplugged while it connected");
+                }
+            } else if (gamepad_handle != NULL) {
+                ESP_LOGI(TAG, "A gamepad is already in use, ignoring this interface");
+            } else if (decode_descriptor_register_driver(desc, desc_len, dev_params.proto, info.VID, info.PID) ==
+                       ESP_OK) {
+                is_gamepad = claim_handle(&gamepad_handle, hid_device_handle);
+                if (!is_gamepad) {
+                    ESP_LOGW(TAG, "The gamepad was unplugged while it connected");
+                }
+            }
 
             // Some gamepads enumerate, hand out a report descriptor and then say nothing at all
             // until they are asked to start reporting. The hid-host component knows which ones
             // and what to send; sending it is up to us, since we hold the USB handle.
-            const hid_gamepad_quirk_t* quirk = badge_hid_gamepad_quirk();
+            const hid_gamepad_quirk_t* quirk = is_gamepad ? badge_hid_gamepad_quirk() : NULL;
             if (quirk != NULL && quirk->enable_report != NULL) {
                 uint8_t enable[8]  = {0};
                 size_t  enable_len = quirk->enable_report_length;

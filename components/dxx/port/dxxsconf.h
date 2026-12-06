@@ -30,13 +30,15 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE 1
 #endif
-// One USB gamepad (port/sdl12_events.c, port/usb_hid.c). kconfig walks every
-// possible axis each frame, so these stay small. A player file stores binding
-// numbers, so keep them once released: Rebirth does not check a stored axis
-// against the count.
+// One USB gamepad (port/sdl12_events.c, port/usb_hid.c): 4 axes, 1 hat and
+// 32 buttons. joy.cpp keeps the hat's 4 directions and 2 directions per axis
+// as more buttons after the real ones, in an array of
+// DXX_MAX_BUTTONS_PER_JOYSTICK: that must hold 32 + 4 * 1 + 2 * 4 = 44.
+// A player file can hold axis numbers from a build with more axes; the
+// kconfig.cpp copy ignores those (components/dxx/CMakeLists.txt).
 #define DXX_MAX_JOYSTICKS 1
 #define DXX_MAX_AXES_PER_JOYSTICK 4
-#define DXX_MAX_BUTTONS_PER_JOYSTICK 32
+#define DXX_MAX_BUTTONS_PER_JOYSTICK 48
 #define DXX_MAX_HATS_PER_JOYSTICK 1
 // No CD drive.
 #define DXX_USE_SDL_REDBOOK_AUDIO 0

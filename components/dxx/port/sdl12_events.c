@@ -321,6 +321,7 @@ static void mouse_clamp(int* x, int* y)
     *y = *y < 0 ? 0 : (*y >= h ? h - 1 : *y);
 }
 
+// Starts in the middle; stays on the screen when the video mode changes.
 static void mouse_centre(void)
 {
     if (mouse_x < 0) {
@@ -328,6 +329,8 @@ static void mouse_centre(void)
         sdl12_video_size(&w, &h);
         mouse_x = w / 2;
         mouse_y = h / 2;
+    } else {
+        mouse_clamp(&mouse_x, &mouse_y);
     }
 }
 
@@ -360,6 +363,7 @@ bool sdl12_mouse_cursor(int* x, int* y)
     if (!mouse_seen || cursor_visible != SDL_ENABLE || SDL_WM_GrabInput(SDL_GRAB_QUERY) == SDL_GRAB_ON) {
         return false;
     }
+    mouse_centre();
     *x = mouse_x;
     *y = mouse_y;
     return true;
@@ -389,10 +393,12 @@ static void push_mouse_button(Uint8 button, bool down)
     push(&ev);
 }
 
+static void button_edges(const usb_hid_buttons_t* b, int bit, bool* was, void (*send)(Uint8, bool), Uint8 id);
+
 static void pump_mouse(void)
 {
     int dx, dy, wheel;
-    uint8_t buttons;
+    usb_hid_buttons_t buttons;
     if (!usb_hid_poll_mouse(&dx, &dy, &wheel, &buttons)) {
         return;
     }
@@ -424,10 +430,8 @@ static void pump_mouse(void)
     // usb_hid: bit 0 left, bit 1 right, bit 2 middle. SDL: 1 left, 2 middle, 3 right.
     static const Uint8 sdl_button[3] = {SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE};
     for (int i = 0; i < 3; i++) {
-        const bool down = (buttons >> i) & 1;
-        if (down != ((mouse_buttons & SDL_BUTTON(sdl_button[i])) != 0)) {
-            push_mouse_button(sdl_button[i], down);
-        }
+        bool was = (mouse_buttons & SDL_BUTTON(sdl_button[i])) != 0;
+        button_edges(&buttons, i, &was, push_mouse_button, sdl_button[i]);
     }
 
     // The wheel is buttons 4 (up) and 5 (down) in SDL 1.2, pressed and released.
@@ -435,6 +439,26 @@ static void pump_mouse(void)
         const Uint8 b = n > 0 ? SDL_BUTTON_WHEELUP : SDL_BUTTON_WHEELDOWN;
         push_mouse_button(b, true);
         push_mouse_button(b, false);
+    }
+}
+
+// Brings what the game was told about button `bit` (`*was`) up to date: a
+// release, then a press, then the button as it is now. A tap, or a release
+// and a new press, between two polls still reaches the game.
+static void button_edges(const usb_hid_buttons_t* b, int bit, bool* was, void (*send)(Uint8, bool), Uint8 id)
+{
+    const bool down = (b->now >> bit) & 1;
+    if (((b->released >> bit) & 1) && *was) {
+        send(id, false);
+        *was = false;
+    }
+    if (((b->pressed >> bit) & 1) && !*was) {
+        send(id, true);
+        *was = true;
+    }
+    if (*was != down) {
+        send(id, down);
+        *was = down;
     }
 }
 
@@ -515,7 +539,7 @@ Uint8 SDL_JoystickGetHat(SDL_Joystick* joystick, int hat)
 
 Uint8 SDL_JoystickGetButton(SDL_Joystick* joystick, int button)
 {
-    return (joystick && button >= 0 && button < USB_HID_PAD_BUTTONS) ? (pad.buttons >> button) & 1 : 0;
+    return (joystick && button >= 0 && button < USB_HID_PAD_BUTTONS) ? (pad.buttons.now >> button) & 1 : 0;
 }
 
 int SDL_JoystickGetBall(SDL_Joystick* joystick, int ball, int* dx, int* dy)
@@ -525,6 +549,16 @@ int SDL_JoystickGetBall(SDL_Joystick* joystick, int ball, int* dx, int* dy)
     if (dx != NULL) *dx = 0;
     if (dy != NULL) *dy = 0;
     return -1;
+}
+
+static void push_pad_button(Uint8 button, bool down)
+{
+    SDL_Event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type           = down ? SDL_JOYBUTTONDOWN : SDL_JOYBUTTONUP;
+    ev.jbutton.button = (Uint8)button;
+    ev.jbutton.state  = down ? SDL_PRESSED : SDL_RELEASED;
+    push(&ev);
 }
 
 static void pump_pad(void)
@@ -549,18 +583,13 @@ static void pump_pad(void)
         ev.jhat.value = now.hat;
         push(&ev);
     }
-    const uint32_t changed = now.buttons ^ pad.buttons;
     for (int i = 0; i < USB_HID_PAD_BUTTONS; i++) {
-        if ((changed >> i) & 1) {
-            const bool down = (now.buttons >> i) & 1;
-            memset(&ev, 0, sizeof(ev));
-            ev.type           = down ? SDL_JOYBUTTONDOWN : SDL_JOYBUTTONUP;
-            ev.jbutton.button = (Uint8)i;
-            ev.jbutton.state  = down ? SDL_PRESSED : SDL_RELEASED;
-            push(&ev);
-        }
+        bool was = (pad.buttons.now >> i) & 1;
+        button_edges(&now.buttons, i, &was, push_pad_button, (Uint8)i);
     }
-    pad = now;
+    pad                  = now;
+    pad.buttons.pressed  = 0;
+    pad.buttons.released = 0;
 }
 
 // Badge input
@@ -629,8 +658,9 @@ void SDL_PumpEvents(void)
         }
     }
     repeat_keys();
-    // Room for a whole gamepad change (32 buttons, 4 axes, the hat) or a
-    // mouse report (motion, 3 buttons, 8 wheel steps)
+    // Room for a mouse report (motion, 3 buttons with taps, 8 wheel steps:
+    // 29 events) or most of a gamepad change (4 axes, the hat, and 3 events
+    // for each button that changed; push() drops what does not fit)
     if (queue_count < QUEUE_SIZE - 40) {
         pump_mouse();
     }

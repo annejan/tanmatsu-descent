@@ -113,7 +113,6 @@ set(d1x_srcs
     similar/main/hud.cpp
     similar/main/iff.cpp
     similar/main/inferno.cpp
-    similar/main/kconfig.cpp
     similar/main/kmatrix.cpp
     similar/main/laser.cpp
     similar/main/lighting.cpp
@@ -229,7 +228,13 @@ dxx_patched_copy(similar/main/playsave.cpp
     "? CONTROL_USING_JOYSTICK  // Enable joystick by default for SDL2 GameController\n\t\t: 0"
     "? CONTROL_USING_JOYSTICK  // Enable joystick by default for SDL2 GameController\n\t\t: (CONTROL_USING_JOYSTICK | CONTROL_USING_MOUSE)")
 
-list(APPEND engine_srcs ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp ${GEN}/titles.cpp
+# A player file can bind a joystick axis that this build does not have (one
+# from a PC, with more axes): ignore it instead of throwing out_of_range on
+# every frame. Also guards the mouse axes.
+dxx_patched_copy(similar/main/kconfig.cpp
+    "\tif (value == 255)\n\t\treturn" "\tif (value >= N)\n\t\treturn")
+
+list(APPEND engine_srcs ${GEN}/kconfig.cpp ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp ${GEN}/titles.cpp
     ${GEN}/playsave.cpp
     # Uses Rebirth's headers, so it is built like the engine
     ${CMAKE_CURRENT_LIST_DIR}/port/music_tanmatsu.cpp
@@ -273,7 +278,7 @@ add_custom_command(
 )
 add_custom_target(dxx_kconfig_udlr DEPENDS ${GEN}/kconfig.udlr.h)
 add_dependencies(${COMPONENT_LIB} dxx_kconfig_udlr)
-set_property(SOURCE ${R}/similar/main/kconfig.cpp APPEND PROPERTY OBJECT_DEPENDS ${GEN}/kconfig.udlr.h)
+set_property(SOURCE ${GEN}/kconfig.cpp APPEND PROPERTY OBJECT_DEPENDS ${GEN}/kconfig.udlr.h)
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     DXX_BUILD_DESCENT=1
@@ -296,7 +301,9 @@ set_property(SOURCE ${R}/similar/main/vers_id.cpp APPEND PROPERTY COMPILE_DEFINI
 
 set_source_files_properties(${engine_srcs} PROPERTIES COMPILE_OPTIONS
     "-std=gnu++23;-funsigned-char;-w;-include;${CMAKE_CURRENT_LIST_DIR}/port/dxx_prefix.h")
-set_property(SOURCE ${R}/similar/main/kconfig.cpp APPEND PROPERTY COMPILE_OPTIONS -include ${GEN}/kconfig.udlr.h)
+# The copy includes kconfig.ui-table.cpp from beside the original.
+set_property(SOURCE ${GEN}/kconfig.cpp APPEND PROPERTY COMPILE_OPTIONS
+    -include ${GEN}/kconfig.udlr.h -iquote ${R}/similar/main)
 # Code that never runs while flying, small instead of fast: it keeps the app
 # under the 2 MB app partition. Network play, demos, menus, scores, saved
 # games, the briefing and the settings files.

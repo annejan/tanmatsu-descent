@@ -64,7 +64,7 @@ void usb_hid_stop(void)
     bsp_power_set_usb_host_boost_enabled(false);
 }
 
-bool usb_hid_poll_mouse(int* dx, int* dy, int* wheel, uint8_t* buttons)
+bool usb_hid_poll_mouse(int* dx, int* dy, int* wheel, usb_hid_buttons_t* buttons)
 {
     static uint32_t sequence;
     static int      x, y, scroll;
@@ -73,9 +73,10 @@ bool usb_hid_poll_mouse(int* dx, int* dy, int* wheel, uint8_t* buttons)
     if (!started) {
         return false;
     }
+    // The state and the presses and releases since the last poll, in one step
     badge_hid_state_t state;
-    badge_hid_get_state(&state);
-    if (!state.mouse_seen || state.sequence == sequence) {
+    badge_hid_take_state(&state, true, false);
+    if (!state.mouse_seen || (state.sequence == sequence && (state.mouse_pressed | state.mouse_released) == 0)) {
         return false;
     }
     sequence = state.sequence;
@@ -91,7 +92,9 @@ bool usb_hid_poll_mouse(int* dx, int* dy, int* wheel, uint8_t* buttons)
     *dx      = state.mouse_x - x;
     *dy      = state.mouse_y - y;
     *wheel   = state.mouse_scroll - scroll;
-    *buttons = state.mouse.buttons.val & 0x07;
+    buttons->now      = state.mouse.buttons.val & 0x07;
+    buttons->pressed  = state.mouse_pressed & 0x07;
+    buttons->released = state.mouse_released & 0x07;
     x        = state.mouse_x;
     y        = state.mouse_y;
     scroll   = state.mouse_scroll;
@@ -114,8 +117,9 @@ bool usb_hid_poll_pad(usb_hid_pad_t* pad)
         return false;
     }
     badge_hid_state_t state;
-    badge_hid_get_state(&state);
-    if (state.sequence == sequence) {
+    badge_hid_take_state(&state, false, true);
+    const bool edges = (state.gamepad_pressed | state.gamepad_released) != 0;
+    if (state.sequence == sequence && !edges) {
         return false;
     }
     sequence = state.sequence;
@@ -136,14 +140,18 @@ bool usb_hid_poll_pad(usb_hid_pad_t* pad)
         now.hat       = (g->dpad_up ? SDL_HAT_UP : 0) | (g->dpad_down ? SDL_HAT_DOWN : 0) |
                   (g->dpad_left ? SDL_HAT_LEFT : 0) | (g->dpad_right ? SDL_HAT_RIGHT : 0);
         // Analog triggers stay buttons (L2 and R2 are buttons on most pads).
-        now.buttons = g->usage_buttons;
+        now.buttons.now      = g->usage_buttons;
+        now.buttons.pressed  = state.gamepad_pressed;
+        now.buttons.released = state.gamepad_released;
     } else {
         announced = false;
     }
-    if (memcmp(&now, &last, sizeof(now)) == 0) {
+    if (!edges && memcmp(&now, &last, sizeof(now)) == 0) {
         return false;
     }
-    last = now;
+    last                  = now;
+    last.buttons.pressed  = 0;
+    last.buttons.released = 0;
     *pad = now;
     return true;
 }
