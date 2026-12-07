@@ -13,7 +13,8 @@ extern "C" {
 /// Starts the USB host for mice, gamepads and keyboards, a few seconds from now.
 void usb_hid_start(void);
 
-/// Turns the USB host port's power off, before going back to the launcher.
+/// Before going back to the launcher: stops the USB host and turns the
+/// port's power off, unless a device is still plugged in.
 void usb_hid_stop(void);
 
 /// Buttons as they are now, and which were pressed and which released since

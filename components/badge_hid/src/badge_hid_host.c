@@ -21,6 +21,7 @@
  * - one mouse and one gamepad: the first interface of each that connects is decoded, the
  *   layouts are replaced only while none is in use, and only that interface's unplug
  *   forgets it;
+ * - the HID event queue is not deleted at shutdown, since a callback may still post to it;
  * - the USB host stays installed when the last device is unplugged (it was uninstalled
  *   with the HID client still registered, which aborted);
  * - button presses and releases are latched (badge_hid_take_state()), so a tap, or a
@@ -180,8 +181,10 @@ void hid_host_device_callback(hid_host_device_handle_t hid_device_handle, const 
 
     ESP_LOGI(TAG, "Event");
 
-    if (hid_event_queue) {
-        xQueueSend(hid_event_queue, &evt_queue, 0);
+    // Read the handle once: shutdown may set it to NULL between a test and a use.
+    QueueHandle_t queue = hid_event_queue;
+    if (queue) {
+        xQueueSend(queue, &evt_queue, 0);
     } else {
         ESP_LOGW(TAG, "Event queue not found!");
     }
@@ -922,10 +925,9 @@ static void hid_client_task(void* arg) {
 
     ESP_LOGI(TAG, "HID Driver uninstall");
     HID_WARN(hid_host_uninstall());
-    QueueHandle_t queue = hid_event_queue;
-    hid_event_queue     = NULL;  // Nothing may post to it once it is gone
-    xQueueReset(queue);
-    vQueueDelete(queue);
+    // Nothing posts to the queue from now on; it is not deleted, because a callback that read
+    // the handle just before this may still post to it.
+    hid_event_queue = NULL;
 
     // A FreeRTOS task may not return. Falling off the end here aborts the whole firmware with
     // "Task hid_events should not return", which is a poor way to finish shutting down cleanly.

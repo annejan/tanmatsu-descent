@@ -61,7 +61,16 @@ void usb_hid_start(void)
 
 void usb_hid_stop(void)
 {
-    bsp_power_set_usb_host_boost_enabled(false);
+    if (!started) {
+        return;
+    }
+    // Cutting the port's power under a running host, with a device still
+    // plugged in, crashes the host when the device vanishes. With a device
+    // in, badge_hid_deinit() refuses, and the power stays on: the restart
+    // that follows resets the host anyway.
+    if (badge_hid_deinit() == ESP_OK) {
+        bsp_power_set_usb_host_boost_enabled(false);
+    }
 }
 
 bool usb_hid_poll_mouse(int* dx, int* dy, int* wheel, usb_hid_buttons_t* buttons)
