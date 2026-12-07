@@ -87,6 +87,13 @@ make run DEVICE=tanmatsu            # start it
 
 Use `DEVICE=konsool` for the Konsool.
 
+`make install-sd` puts the app on the SD card instead, in
+`/sd/apps/com.annejan.descent`. The launcher copies it into the app memory
+(AppFS) when it starts and can remove that copy again when space runs out,
+so the app takes no AppFS space when it is not in use. `make uninstall-appfs`
+removes a copy that `make install` put in AppFS. `BIN=` uploads another
+binary, such as `descent-tanmatsu.bin` from a release.
+
 This is the debug build. It writes a log to `/sd/descent/log.txt` and the
 engine's messages to `/sd/descent/stderr.txt`. After a crash, it writes a
 report to the log of the next run. Add `RELEASE=1` to `make build` and
