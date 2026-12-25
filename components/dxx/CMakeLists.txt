@@ -185,7 +185,12 @@ dxx_patched_copy(similar/arch/sdl/gr.cpp
     # level 14) with gr_find_closest_color(), whose cache still holds indices
     # into the previous palette until the end of the function. Empty it
     # first. (No ";" in these texts: CMake would split the list on it.)
-    "copy_bound_palette(gr_current_pal, pal)" "copy_bound_palette(gr_current_pal, pal), reset_computed_colors()")
+    "copy_bound_palette(gr_current_pal, pal)" "copy_bound_palette(gr_current_pal, pal), reset_computed_colors()"
+    # gr_palette_load() and gr_set_mode() read every colour font again from
+    # the HOG file, and the menus load the palette on every frame. Only when
+    # the palette changed (port/fonts_tanmatsu.cpp, declared in
+    # port/dxx_prefix.h).
+    "gr_remap_color_fonts()" "::dxx_remap_color_fonts_if_changed()")
 
 # Descent 1's title cards fade through gr_fade_table, which only suits the
 # game palette: the Interplay and Parallax logos showed wrong colours. Fade
@@ -250,6 +255,7 @@ list(APPEND engine_srcs ${GEN}/kconfig.cpp ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}
     # Uses Rebirth's headers, so it is built like the engine
     ${CMAKE_CURRENT_LIST_DIR}/port/music_tanmatsu.cpp
     ${CMAKE_CURRENT_LIST_DIR}/port/fps_tanmatsu.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/port/fonts_tanmatsu.cpp
     ${CMAKE_CURRENT_LIST_DIR}/port/title_fade_tanmatsu.cpp)
 
 set(port_srcs

@@ -20,6 +20,9 @@
 #define __UINT_LEAST32_TYPE__ unsigned int
 
 #ifdef __cplusplus
+// port/fonts_tanmatsu.cpp, called from the copy of similar/arch/sdl/gr.cpp
+void dxx_remap_color_fonts_if_changed();
+
 // lwIP's mem.h declares mem_malloc() and mem_calloc(), and Rebirth's u_mem.h
 // defines macros of those names. Read lwIP's headers first, before the
 // macros exist. lwIP's global mem_init() would also make Rebirth's
