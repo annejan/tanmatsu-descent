@@ -100,7 +100,6 @@ set(d1x_srcs
     similar/main/fireball.cpp
     similar/main/fuelcen.cpp
     similar/main/fvi.cpp
-    similar/main/game.cpp
     similar/main/gamecntl.cpp
     similar/main/gamefont.cpp
     similar/main/gamemine.cpp
@@ -221,6 +220,12 @@ dxx_patched_copy(similar/main/config.cpp
     "CGameCfg.ResolutionY = 768" "CGameCfg.ResolutionY = 480"
     "CGameCfg.AspectY = 4" "CGameCfg.AspectY = 5")
 
+# Without a descent.cfg (the first start) ReadConfigFile() returns before it
+# copies that default to Game_screen_mode, which starts at 1024x768: the
+# game fell back to 640x480 and saved that.
+dxx_patched_copy(similar/main/game.cpp
+    "initial_large_game_screen_mode{1024, 768}" "initial_large_game_screen_mode{800, 480}")
+
 # New pilots fly with the keyboard, a USB gamepad and a USB mouse; on SDL 1.2
 # Rebirth turns only the keyboard on. Players can turn either off in
 # Options > Controls.
@@ -240,7 +245,7 @@ dxx_patched_copy(similar/main/kconfig.cpp
     "\t\t * the axes.\n\t\t */\n\t\t// Pitch up/down\n\t\t0x1,\n\t\t// Invert pitch\n\t\t0x0,\n\t\t// Turn left/right\n\t\t0x0,\n\t\t// Invert turn\n\t\t0x0,\n\t\t// Slide left/right\n\t\t0xff,\n\t\t// Invert slide left/right\n\t\t0x0,\n\t\t// Slide up/down\n\t\t0xff,\n\t\t// Invert slide up/down\n\t\t0x0,\n\t\t// Bank left/right\n\t\t0xff,\n\t\t// Invert bank left/right\n\t\t0x0,\n\t\t// Throttle\n\t\t0xff,"
     "\t\t * the axes.\n\t\t */\n\t\t// Pitch up/down\n\t\t0x3,\n\t\t// Invert pitch\n\t\t0x1,\n\t\t// Turn left/right\n\t\t0x2,\n\t\t// Invert turn\n\t\t0x0,\n\t\t// Slide left/right\n\t\t0x0,\n\t\t// Invert slide left/right\n\t\t0x0,\n\t\t// Slide up/down\n\t\t0xff,\n\t\t// Invert slide up/down\n\t\t0x0,\n\t\t// Bank left/right\n\t\t0xff,\n\t\t// Invert bank left/right\n\t\t0x0,\n\t\t// Throttle\n\t\t0x1,")
 
-list(APPEND engine_srcs ${GEN}/kconfig.cpp ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp ${GEN}/titles.cpp
+list(APPEND engine_srcs ${GEN}/kconfig.cpp ${GEN}/gr.cpp ${GEN}/songs.cpp ${GEN}/menu.cpp ${GEN}/config.cpp ${GEN}/titles.cpp ${GEN}/game.cpp
     ${GEN}/playsave.cpp
     # Uses Rebirth's headers, so it is built like the engine
     ${CMAKE_CURRENT_LIST_DIR}/port/music_tanmatsu.cpp
