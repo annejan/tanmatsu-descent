@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "audio.h"
+#include "autorun.h"
 #include "bsp/input.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -657,6 +658,15 @@ void SDL_PumpEvents(void)
                 break;
         }
     }
+#ifdef DXX_AUTORUN
+    {
+        int  sym;
+        bool down;
+        if (queue_count < QUEUE_SIZE - 4 && autorun_next_key(&sym, &down)) {
+            push_key((SDLKey)sym, down);
+        }
+    }
+#endif
     repeat_keys();
     // Room for a mouse report (motion, 3 buttons with taps, 8 wheel steps:
     // 29 events) or most of a gamepad change (4 axes, the hat, and 3 events

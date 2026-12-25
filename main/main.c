@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include "bsp/device.h"
+#include "autorun.h"
 #include "bsp/display.h"
 #include "bsp/input.h"
 #include "bsp/storage.h"
@@ -153,12 +154,19 @@ void app_main(void) {
     sdlog_flush();
 #endif
     if (crashed) {
+#ifdef DXX_AUTORUN
+        autorun_clear();
+#endif
         // This run only reports the crash of the previous one (crashlog.c).
         sdlog_stop();
         bsp_device_restart_to_launcher();
         return;
     }
 
+#ifdef DXX_AUTORUN
+    // Before anything that waits for a key: an unattended run leaves on time.
+    autorun_begin();
+#endif
     if (!file_exists(DXX_DATA_DIR "/descent.hog") || !file_exists(DXX_DATA_DIR "/descent.pig")) {
         fatal_message("Game data not found.\n\n"
                       "Copy descent.hog and descent.pig to\n/descent on the SD card.\n\n"

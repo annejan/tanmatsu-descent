@@ -255,6 +255,7 @@ set(port_srcs
     port/sdl12_audio.c
     port/sdl12_image.c
     port/usb_hid.c
+    port/autorun.c
     port/display.c
     port/audio.c
     port/crashlog.c
@@ -321,6 +322,12 @@ set_property(SOURCE
     APPEND PROPERTY COMPILE_OPTIONS -Os)
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
+
+# Unattended test runs (port/autorun.c) keep their files in the game's folder,
+# or in the one given with make build AUTORUN_DIR=/sd/<folder>.
+if(DXX_AUTORUN_DIR)
+    set_property(SOURCE port/autorun.c APPEND PROPERTY COMPILE_DEFINITIONS "DXX_AUTORUN_DIR=\"${DXX_AUTORUN_DIR}\"")
+endif()
 
 # exit() goes back to the launcher (port/dxx_tanmatsu.cpp)
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=exit")

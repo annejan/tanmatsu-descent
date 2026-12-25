@@ -4,6 +4,7 @@
 // Starts DXX-Rebirth on its own task and gives it a way out.
 
 #include "dxx_tanmatsu.h"
+#include "autorun.h"
 
 #include "crashlog.h"
 #include "sdlog.h"
@@ -127,6 +128,9 @@ extern "C" void dxx_tanmatsu_start(void)
 extern "C" void dxx_tanmatsu_quit(void)
 {
     ESP_LOGI(TAG, "Quitting to the launcher");
+#ifdef DXX_AUTORUN
+    autorun_end();
+#endif
     usb_hid_stop();
     fflush(stdout);
     fflush(stderr);

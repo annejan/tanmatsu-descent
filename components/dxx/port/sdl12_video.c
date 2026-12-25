@@ -19,10 +19,13 @@
 
 #include <SDL.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "autorun.h"
 #include "display.h"
+#include "esp_cache.h"
 #include "driver/ppa.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -414,6 +417,9 @@ int SDL_Flip(SDL_Surface* s)
 #endif
     draw_cursor(pictures[back], screen->w, screen->h);
     display_present_async(pictures[back]);
+#ifdef DXX_AUTORUN
+    autorun_frame();
+#endif
     back ^= 1;
     screen->pixels = pictures[back];
 #ifndef DXX_RELEASE
@@ -443,6 +449,32 @@ int SDL_Flip(SDL_Surface* s)
 #endif
     return 0;
 }
+
+#ifndef DXX_RELEASE
+// For unattended runs (autorun.c): the picture that is on the panel, before
+// the PPA scales and turns it, as a text line "width height" and then the
+// RGB565 pixels. Call from the game task.
+void sdl12_video_dump(const char* path)
+{
+    if (!display_ready || screen == NULL) {
+        return;
+    }
+    display_present_wait();
+    const Uint16* shown = pictures[back ^ 1];
+    const size_t  bytes = (size_t)screen->w * screen->h * 2;
+    // The PPA wrote these pixels: the CPU's cache may hold older ones.
+    esp_cache_msync((void*)shown, (bytes + 63) & ~(size_t)63, ESP_CACHE_MSYNC_FLAG_DIR_M2C);
+    FILE* f = fopen(path, "wb");
+    if (f == NULL) {
+        ESP_LOGW(TAG, "Cannot write %s", path);
+        return;
+    }
+    fprintf(f, "%d %d\n", screen->w, screen->h);
+    const size_t done = fwrite(shown, 1, bytes, f);
+    fclose(f);
+    ESP_LOGI(TAG, "Wrote %s: %dx%d, %u bytes", path, screen->w, screen->h, (unsigned)done);
+}
+#endif
 
 void SDL_UpdateRect(SDL_Surface* s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 {

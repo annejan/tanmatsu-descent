@@ -14,6 +14,9 @@ APP_EXECUTABLE ?= descent.bin
 # RELEASE=1: no log, crash report or other debugging aids (sdkconfigs/release
 # and DXX_RELEASE in the code), in a build folder of its own.
 RELEASE ?= 0
+# Debug builds: the folder for the files of an unattended run
+# (port/autorun.c). Empty: the game's own folder.
+AUTORUN_DIR ?=
 ifeq ($(RELEASE), 1)
 VARIANT := -release
 VARIANT_SDKCONFIG := ;sdkconfigs/release
@@ -49,7 +52,7 @@ else
 $(error "Descent only runs on the ESP32-P4 badges: DEVICE=tanmatsu or DEVICE=konsool")
 endif
 
-IDF_PARAMS := -B $(BUILD) -DDEVICE=$(DEVICE) -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS)" -DSDKCONFIG=$(SDKCONFIG) -DIDF_TARGET=$(IDF_TARGET) -DFAT=$(FAT) -DDXX_RELEASE=$(RELEASE)
+IDF_PARAMS := -B $(BUILD) -DDEVICE=$(DEVICE) -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS)" -DSDKCONFIG=$(SDKCONFIG) -DIDF_TARGET=$(IDF_TARGET) -DFAT=$(FAT) -DDXX_RELEASE=$(RELEASE) -DDXX_AUTORUN_DIR=$(AUTORUN_DIR)
 
 #####
 

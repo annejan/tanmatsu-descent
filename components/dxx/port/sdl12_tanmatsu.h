@@ -18,6 +18,9 @@ void sdl12_video_size(int* w, int* h);
 /// Called when the power button is pressed: leave the game.
 void dxx_tanmatsu_quit(void);
 
+/// Debug builds: write the picture on the panel to a file (sdl12_video.c).
+void sdl12_video_dump(const char* path);
+
 /// F6: show or hide the game's frame rate counter (fps_tanmatsu.cpp).
 void dxx_tanmatsu_toggle_fps(void);
 
