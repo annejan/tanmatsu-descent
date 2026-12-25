@@ -33,8 +33,9 @@ static const char TAG[] = "descent";
 int main(int argc, char* argv[]);
 
 // The renderer recurses through the level's segments; the stack lives in
-// PSRAM.
-#define GAME_STACK_SIZE (256 * 1024)
+// PSRAM. The load of level 1 left 15 KB of 256 KB (the mark in the log's
+// "alive" lines), so 512 KB.
+#define GAME_STACK_SIZE (512 * 1024)
 
 static TaskHandle_t game_handle = nullptr;
 
