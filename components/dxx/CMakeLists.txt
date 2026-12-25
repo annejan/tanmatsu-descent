@@ -331,6 +331,8 @@ endif()
 
 # exit() goes back to the launcher (port/dxx_tanmatsu.cpp)
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=exit")
+# A file buffer of 64 KB, not of the file's size (port/dxx_tanmatsu.cpp)
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=PHYSFS_setBuffer")
 # Keep a crash report for the next run (port/crashlog.c)
 if(NOT DXX_RELEASE)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

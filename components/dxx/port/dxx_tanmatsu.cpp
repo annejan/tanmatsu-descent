@@ -152,6 +152,20 @@ extern "C" [[noreturn]] void __wrap_exit(int status)
     }
 }
 
+// Rebirth gives every file it opens for reading a buffer as large as the
+// file (PHYSFSX_openReadBuffered(), common/misc/physfsx.cpp), and halves it
+// only when malloc fails: megabytes of PSRAM for each open HOG or PIG file.
+// 64 KB is enough to make the card's reads large (linked with
+// -Wl,--wrap=PHYSFS_setBuffer). Found in tanmatsu-descent2, where the first
+// new game ran out of memory.
+struct PHYSFS_File;
+extern "C" int __real_PHYSFS_setBuffer(PHYSFS_File* handle, unsigned long long size);
+extern "C" int __wrap_PHYSFS_setBuffer(PHYSFS_File* handle, unsigned long long size)
+{
+    constexpr unsigned long long limit = 64 * 1024;
+    return __real_PHYSFS_setBuffer(handle, size > limit ? limit : size);
+}
+
 // Demo recordings carry a description of the build (similar/main/newdemo.cpp,
 // nd_rbe()). Upstream's SCons file defines these in vers_id.cpp.
 extern const char g_descent_CPPFLAGS[] = "";
