@@ -34,6 +34,10 @@ void display_present_async(const uint16_t* picture);
 /// Wait until the picture from display_present_async() is on the panel.
 void display_present_wait(void);
 
+/// Before a restart: wait until the picture in work is on the panel and start
+/// no other. The PPA and the cache then do nothing when the cores are reset.
+void display_stop(void);
+
 #ifdef __cplusplus
 }
 #endif

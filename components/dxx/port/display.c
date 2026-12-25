@@ -395,6 +395,15 @@ void display_present_wait(void) {
     }
 }
 
+void display_stop(void) {
+    // The token stays taken: display_present_async() of a later picture
+    // waits for good. The limit is for a present task that never gives it
+    // back (the game task was stopped between its take and its notify).
+    if (present_idle != NULL) {
+        xSemaphoreTake(present_idle, pdMS_TO_TICKS(500));
+    }
+}
+
 void display_present(const uint16_t* picture) {
     display_present_async(picture);
     display_present_wait();

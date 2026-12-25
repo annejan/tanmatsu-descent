@@ -5,6 +5,7 @@
 
 #include "dxx_tanmatsu.h"
 #include "autorun.h"
+#include "display.h"
 
 #include "crashlog.h"
 #include "sdlog.h"
@@ -125,6 +126,28 @@ extern "C" void dxx_tanmatsu_start(void)
 #endif
 }
 
+// esp_restart() resets the other core where it stands and then writes the
+// cache's registers. In tanmatsu-descent2 a restart asked for by another
+// task, with the game task in the middle of a frame, ended once in a 'Store
+// access fault' in Cache_WriteBack_All(). The cause is a guess (a PPA call
+// with a cache write-back cut short) and the fault did not come back in 30
+// tries, so this is care, not a proven fix: no task of the port draws when
+// the restart comes.
+static void stop_drawing()
+{
+    if (game_handle != nullptr && xTaskGetCurrentTaskHandle() != game_handle) {
+        // Not inside a critical section, so not inside a cache operation.
+        vTaskSuspend(game_handle);
+        for (int i = 0; i < 50 && eTaskGetState(game_handle) != eSuspended; i++) {
+            vTaskDelay(1);
+        }
+    }
+    display_stop();
+    // A PPA job that the stopped game task waits for runs to its end. No
+    // log line from here on: the game task may hold the lock of stdout.
+    vTaskDelay(pdMS_TO_TICKS(30));
+}
+
 extern "C" void dxx_tanmatsu_quit(void)
 {
     ESP_LOGI(TAG, "Quitting to the launcher");
@@ -136,6 +159,7 @@ extern "C" void dxx_tanmatsu_quit(void)
     fflush(stderr);
     fsync(fileno(stderr));  // stderr.txt: FAT writes the size only now
     sdlog_stop();
+    stop_drawing();
     bsp_device_restart_to_launcher();
     for (;;) {
         vTaskDelay(portMAX_DELAY);
