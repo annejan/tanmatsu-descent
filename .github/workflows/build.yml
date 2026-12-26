@@ -14,13 +14,14 @@ jobs:
           submodules: recursive
       # DXX-Rebirth, PhysicsFS and libADLMIDI are submodules; REUSE.toml
       # gives their licences.
-      - uses: fsfe/reuse-action@v6
-        with:
-          args: --include-submodules lint
+      # From PyPI, not fsfe/reuse-action: that one pulls from Docker Hub,
+      # which has refused GitHub's runners (429).
+      - run: pipx run reuse==6.3.0 --include-submodules lint
 
   build:
     runs-on: ubuntu-latest
-    container: espressif/idf:v6.0.2
+    # Google's mirror of Docker Hub, the same image.
+    container: mirror.gcr.io/espressif/idf:v6.0.2
     strategy:
       fail-fast: false
       matrix:

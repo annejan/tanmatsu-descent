@@ -5,9 +5,15 @@ Badge.Team. The game runs on [DXX-Rebirth](https://github.com/dxx-rebirth/dxx-re
 the maintained version of the source code that Parallax Software released in
 1997, with its software renderer.
 
-> **Status: version 0.1.1.** The game plays on the Tanmatsu, with sound and
+> **Status: version 0.1.2.** The game plays on the Tanmatsu, with sound and
 > music, and with a USB mouse, gamepad or keyboard, at about 15 frames a
 > second in the levels. Network play is not supported.
+>
+> New in 0.1.2: the menus draw at 18 to 23 frames a second (they were at 4
+> to 6), the game has about 6 MB more free memory, and a first start on a
+> card without settings uses the full 800x480 panel (it was 640x480). The
+> restart to the launcher is more careful. Measured on the badge with
+> scripted keys; no person has played 0.1.2 yet.
 
 The app also builds for the Konsool, which is the same hardware.
 
