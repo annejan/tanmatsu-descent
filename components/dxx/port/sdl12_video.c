@@ -450,7 +450,7 @@ int SDL_Flip(SDL_Surface* s)
     return 0;
 }
 
-#ifndef DXX_RELEASE
+#if !defined(DXX_RELEASE) || defined(DXX_AUTORUN)
 // For unattended runs (autorun.c): the picture that is on the panel, before
 // the PPA scales and turns it, as a text line "width height" and then the
 // RGB565 pixels. Call from the game task.

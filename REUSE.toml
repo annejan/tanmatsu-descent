@@ -15,6 +15,7 @@ path = [
     "components/dxx/**",
     "components/physfs/CMakeLists.txt",
     "README.md",
+    "CHANGELOG.md",
     "REUSE.toml",
     ".gitmodules",
     ".github/**",

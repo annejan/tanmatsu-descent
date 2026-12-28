@@ -552,8 +552,16 @@ int SDL_JoystickGetBall(SDL_Joystick* joystick, int ball, int* dx, int* dy)
     return -1;
 }
 
+#define PAD_START 11  // badge_hid's Start: the pad's button 12
+
 static void push_pad_button(Uint8 button, bool down)
 {
+    static bool start_is_menu;
+    if (button == PAD_START && (down ? dxx_pad_opens_menu(PAD_START) : start_is_menu)) {
+        start_is_menu = down;
+        push_key(SDLK_ESCAPE, down);
+        return;
+    }
     SDL_Event ev;
     memset(&ev, 0, sizeof(ev));
     ev.type           = down ? SDL_JOYBUTTONDOWN : SDL_JOYBUTTONUP;
@@ -663,7 +671,17 @@ void SDL_PumpEvents(void)
         int  sym;
         bool down;
         if (queue_count < QUEUE_SIZE - 4 && autorun_next_key(&sym, &down)) {
-            push_key((SDLKey)sym, down);
+            if (sym >= AUTORUN_PAD_HAT) {
+                SDL_Event ev;
+                memset(&ev, 0, sizeof(ev));
+                ev.type       = SDL_JOYHATMOTION;
+                ev.jhat.value = down ? (Uint8)(sym - AUTORUN_PAD_HAT) : SDL_HAT_CENTERED;
+                push(&ev);
+            } else if (sym >= AUTORUN_PAD_BUTTON) {
+                push_pad_button((Uint8)(sym - AUTORUN_PAD_BUTTON), down);
+            } else {
+                push_key((SDLKey)sym, down);
+            }
         }
     }
 #endif

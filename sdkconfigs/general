@@ -17,3 +17,10 @@ CONFIG_BOOTLOADER_REGION_PROTECTION_ENABLE=n
 # LP RAM is not cacheable: an SD card buffer that malloc hands out there fails
 # its DMA (sdmmc_read_sectors_dma ... 0x106). Found by the OpenLara port.
 # CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP is not set
+
+# Writing a drawn picture back from the cache keeps interrupts off, up to
+# 1 ms for the whole picture. The panel's next refresh starts from an
+# interrupt: when it came too late the screen blinked light blue (briefings).
+# In pieces of 16 KB the interrupt gets its turn.
+CONFIG_ESP_MM_CACHE_MSYNC_C2M_CHUNKED_OPS=y
+CONFIG_ESP_MM_CACHE_MSYNC_C2M_CHUNKED_OPS_MAX_LEN=0x4000

@@ -9,11 +9,10 @@ the maintained version of the source code that Parallax Software released in
 > music, and with a USB mouse, gamepad or keyboard, at about 15 frames a
 > second in the levels. Network play is not supported.
 >
-> New in 0.1.2: the menus draw at 18 to 23 frames a second (they were at 4
-> to 6), the game has about 6 MB more free memory, and a first start on a
-> card without settings uses the full 800x480 panel (it was 640x480). The
-> restart to the launcher is more careful. Measured on the badge with
-> scripted keys; no person has played 0.1.2 yet.
+> New in 0.1.3: no light blue blinks in the briefings, Start on a gamepad
+> opens the menu in flight, and the list of saved games shows the place where
+> you saved. Tested on the badge with scripted gamepad buttons; no person has
+> played 0.1.3 yet. [CHANGELOG.md](CHANGELOG.md) has the versions.
 
 The app also builds for the Konsool, which is the same hardware.
 
@@ -72,7 +71,9 @@ Options, Controls. The mouse steers the ship and has a pointer in the menus.
 The gamepad is twin-stick: the right stick pitches and turns, the left
 stick slides left and right and is the throttle. Button 1 fires the primary
 weapon and button 2 the secondary. Assign the other buttons and the d-pad
-in Options, Controls, Customize joystick.
+in Options, Controls, Customize joystick. Start opens the menu in flight, as
+Esc does. In the menus the d-pad and the left stick move, button 1 chooses
+and button 2 goes back.
 
 To stop playing, choose Quit in the main menu: the badge then returns to the
 launcher. The power button also returns to the launcher.
@@ -174,6 +175,7 @@ Some parts keep their own licence:
 | libADLMIDI component glue (`components/adlmidi`) | MIT |
 | PPA driver (`components/esp_driver_ppa`, from ESP-IDF) | Apache-2.0 |
 | USB HID host (`components/badge_hid`, from konsool-HID) | MIT, and Unlicense OR CC0-1.0 |
+| Letters of the message screens (`main/unscii_16.h`, from [unscii-16 by Viznut](http://viznut.fi/unscii/)) | CC0-1.0 |
 | Build scaffolding from tanmatsu-template | CC0-1.0 |
 
 The project follows the [REUSE](https://reuse.software/) specification. Run

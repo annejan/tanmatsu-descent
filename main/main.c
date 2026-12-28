@@ -17,52 +17,16 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
-#include "pax_fonts.h"
-#include "pax_gfx.h"
-#include "pax_text.h"
+#include "screen.h"
 #include "sdlog.h"
 
 static char const TAG[] = "main";
-
-// Draws a screen with a title, a message and a footer. Only used before the
-// engine owns the display. The engine does not clear the panel, so the
-// screen stays up until the game draws its first picture.
-static void show_screen(const char* message, const char* footer) {
-    size_t                     h_res = 0, v_res = 0;
-    bsp_display_color_format_t format = 0;
-    bsp_display_endianness_t   endian = 0;
-    if (bsp_display_get_parameters(&h_res, &v_res, &format, &endian) == ESP_OK) {
-        pax_buf_t fb = {0};
-        pax_buf_init(&fb, NULL, h_res, v_res, PAX_BUF_16_565RGB);
-        pax_buf_reversed(&fb, endian == BSP_DISPLAY_ENDIAN_BIG);
-        switch (bsp_display_get_default_rotation()) {
-            case BSP_DISPLAY_ROTATION_90:
-                pax_buf_set_orientation(&fb, PAX_O_ROT_CCW);
-                break;
-            case BSP_DISPLAY_ROTATION_180:
-                pax_buf_set_orientation(&fb, PAX_O_ROT_HALF);
-                break;
-            case BSP_DISPLAY_ROTATION_270:
-                pax_buf_set_orientation(&fb, PAX_O_ROT_CW);
-                break;
-            default:
-                break;
-        }
-        pax_background(&fb, 0xFF000000);
-        pax_draw_text(&fb, 0xFFFFA020, pax_font_sky_mono, 24, 48, 40, "Descent");
-        pax_draw_text(&fb, 0xFFFFFFFF, pax_font_sky_mono, 16, 48, 80, message);
-        pax_draw_text(&fb, 0xFFA0A0A0, pax_font_sky_mono, 16, 48, pax_buf_get_height(&fb) - 56, footer);
-        bsp_display_blit(0, 0, h_res, v_res, pax_buf_get_pixels(&fb));
-        bsp_display_wait(UINT32_MAX);
-        pax_buf_destroy(&fb);
-    }
-}
 
 // Shows a message on the panel until a key is pressed, then returns to the
 // launcher.
 static void fatal_message(const char* message) {
     ESP_LOGE(TAG, "%s", message);
-    show_screen(message, "Press any key to return to the launcher");
+    screen_show(message, "Press any key to return to the launcher");
 
     QueueHandle_t queue = NULL;
     if (bsp_input_get_queue(&queue) == ESP_OK) {
@@ -127,7 +91,7 @@ void app_main(void) {
     }
 
     if (mount_sd_card() != ESP_OK) {
-        fatal_message("No SD card found.\n\nCopy the Descent game data to\n/descent on the SD card.");
+        fatal_message("No SD card found.\n\nCopy the Descent game data to /descent on the SD card.");
         return;
     }
 
@@ -169,13 +133,13 @@ void app_main(void) {
 #endif
     if (!file_exists(DXX_DATA_DIR "/descent.hog") || !file_exists(DXX_DATA_DIR "/descent.pig")) {
         fatal_message("Game data not found.\n\n"
-                      "Copy descent.hog and descent.pig to\n/descent on the SD card.\n\n"
-                      "The full game (GOG, Steam) and the\n"
-                      "shareware version both work.");
+                      "Copy descent.hog and descent.pig to /descent on the SD card.\n\n"
+                      "The full game (GOG, Steam) and the shareware "
+                      "version both work.");
         return;
     }
 
-    show_screen("Loading...", "Leave the game with Quit in the main menu");
+    screen_show("Loading...", "Leave the game with Quit in the main menu");
     ESP_LOGI(TAG, "Starting the game");
 #ifndef DXX_RELEASE
     sdlog_flush();

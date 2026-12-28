@@ -18,11 +18,15 @@ void sdl12_video_size(int* w, int* h);
 /// Called when the power button is pressed: leave the game.
 void dxx_tanmatsu_quit(void);
 
-/// Debug builds: write the picture on the panel to a file (sdl12_video.c).
+/// Debug and test builds: write the picture on the panel to a file (sdl12_video.c).
 void sdl12_video_dump(const char* path);
 
 /// F6: show or hide the game's frame rate counter (fps_tanmatsu.cpp).
 void dxx_tanmatsu_toggle_fps(void);
+
+/// A press of this gamepad button is a press of Esc: Start in flight, when the
+/// player gave it no other job (pad_tanmatsu.cpp).
+bool dxx_pad_opens_menu(unsigned button);
 
 /// Where to draw the mouse cursor (sdl12_events.c): false when there is no
 /// mouse, the game hid the cursor or the input is grabbed.

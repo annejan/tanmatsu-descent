@@ -4,6 +4,7 @@
 // Unattended test runs: see autorun.h.
 
 #include "autorun.h"
+#include "refresh_watch.h"
 
 #ifdef DXX_AUTORUN
 
@@ -29,7 +30,7 @@
 static char const TAG[] = "autorun";
 
 // The script's own files. A test of an installed game can keep them out of
-// the game's folder: -DDXX_AUTORUN_DIR=/sd/<folder> at configure time.
+// the game's folder: make build AUTORUN_DIR=/sd/<folder>.
 #ifndef DXX_AUTORUN_DIR
 #define DXX_AUTORUN_DIR DXX_DATA_DIR
 #endif
@@ -59,10 +60,17 @@ static int sym_of(const char* name)
         {"enter", SDLK_RETURN}, {"esc", SDLK_ESCAPE}, {"up", SDLK_UP},       {"down", SDLK_DOWN},
         {"left", SDLK_LEFT},    {"right", SDLK_RIGHT}, {"space", SDLK_SPACE}, {"ctrl", SDLK_LCTRL},
         {"alt", SDLK_LALT},     {"tab", SDLK_TAB},     {"backspace", SDLK_BACKSPACE},
+        {"padstart", AUTORUN_PAD_BUTTON + 11},
+        {"padup", AUTORUN_PAD_HAT + SDL_HAT_UP},       {"paddown", AUTORUN_PAD_HAT + SDL_HAT_DOWN},
+        {"padleft", AUTORUN_PAD_HAT + SDL_HAT_LEFT},   {"padright", AUTORUN_PAD_HAT + SDL_HAT_RIGHT},
     };
     unsigned f = 0;
     if (sscanf(name, "f%u", &f) == 1 && f >= 1 && f <= 12 && name[1] != '\0') {
         return SDLK_F1 + (int)f - 1;
+    }
+    unsigned button = 0;
+    if (sscanf(name, "pad%u", &button) == 1 && button >= 1 && button <= 32) {
+        return AUTORUN_PAD_BUTTON + (int)button - 1;
     }
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         if (strcmp(name, names[i].name) == 0) {
@@ -87,6 +95,7 @@ static void add_step(uint32_t wait_ms, int sym, bool down)
 #define MAX_WINDOWS 160
 static uint16_t window_fps10[MAX_WINDOWS];  // frames a second, times 10
 static uint32_t window_psram_kb[MAX_WINDOWS];
+static uint32_t window_blinks[MAX_WINDOWS];  // late refreshes since the start
 static int      n_windows;
 
 void autorun_frame(void)
@@ -104,6 +113,7 @@ void autorun_frame(void)
     if (now - start_us >= 5000000 && n_windows < MAX_WINDOWS) {
         window_fps10[n_windows]    = (uint16_t)(frames * 10000000LL / (now - start_us));
         window_psram_kb[n_windows] = (uint32_t)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
+        window_blinks[n_windows]   = refresh_watch_blinks();
         n_windows++;
         frames   = 0;
         start_us = now;
@@ -112,17 +122,23 @@ void autorun_frame(void)
 
 static void write_result(void)
 {
+    static bool written;
+    if (written) {
+        return;
+    }
+    written = true;
     FILE* f = fopen(RESULT, "w");
     if (f == NULL) {
         return;
     }
-    fprintf(f, "after %u s: internal %u free, PSRAM %u free (lowest %u)\n", run_seconds,
-            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+    fprintf(f, "after %u s of %u: internal %u free, PSRAM %u free (lowest %u)\n",
+            (unsigned)(esp_timer_get_time() / 1000000), run_seconds, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
     for (int i = 0; i < n_windows; i++) {
-        fprintf(f, "window %d: %u.%u fps, PSRAM %u KB free\n", i + 1, window_fps10[i] / 10, window_fps10[i] % 10,
-                (unsigned)window_psram_kb[i]);
+        fprintf(f, "window %d: %u.%u fps, PSRAM %u KB free, %u late refreshes so far\n", i + 1, window_fps10[i] / 10, window_fps10[i] % 10,
+                (unsigned)window_psram_kb[i], (unsigned)window_blinks[i]);
     }
+    refresh_watch_report(f);
     fclose(f);
 }
 
@@ -192,6 +208,7 @@ void autorun_end(void)
     // The game left by itself (Quit in the menu) before the time was up: the
     // run did finish.
     if (active) {
+        write_result();
         remove(MARKER);
     }
 }

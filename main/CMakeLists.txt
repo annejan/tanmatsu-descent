@@ -1,12 +1,12 @@
 idf_component_register(
 	SRCS
 		"main.c"
+		"screen.c"
 	PRIV_REQUIRES
 		esp_lcd
 		fatfs
 		nvs_flash
 		badge-bsp
-		pax-gfx
 		dxx
 	INCLUDE_DIRS
 		"."
