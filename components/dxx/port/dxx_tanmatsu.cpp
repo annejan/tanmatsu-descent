@@ -64,30 +64,28 @@ static void game_task(void* arg)
 static void alloc_failed(size_t size, uint32_t caps, const char* function)
 {
     ESP_LOGW(TAG,
-             "Allocation of %u bytes (caps 0x%x) failed in %s; internal %u free (largest %u), PSRAM %u free",
+             "Allocation of %u bytes (caps 0x%x) failed in %s; internal %u free, PSRAM %u free",
              (unsigned)size,
              (unsigned)caps,
              function ? function : "?",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
 #ifndef DXX_RELEASE
 // Every two seconds: is the game task alive, and how much memory is left.
+// Free sizes only: the largest free block walks the heap with interrupts
+// off, the panel's refresh comes late, and the screen blinks light blue.
 static void heartbeat_task(void* arg)
 {
     (void)arg;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(2000));
         ESP_LOGI(TAG,
-                 "alive: CPU %d MHz, internal %u free (largest %u), PSRAM %u free (largest %u), game stack %u words "
-                 "left",
+                 "alive: CPU %d MHz, internal %u free, PSRAM %u free, game stack %u words left",
                  esp_clk_cpu_freq() / 1000000,
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
                  game_handle ? (unsigned)uxTaskGetStackHighWaterMark(game_handle) : 0u);
         sdlog_sync();
         // FAT writes a file's size only at fsync or close: without this,
