@@ -11,6 +11,7 @@
 #include "bsp/display.h"
 #include "bsp/input.h"
 #include "bsp/storage.h"
+#include "audio.h"
 #include "crashlog.h"
 #include "dxx_tanmatsu.h"
 #include "esp_log.h"
@@ -19,6 +20,7 @@
 #include "nvs_flash.h"
 #include "screen.h"
 #include "sdlog.h"
+#include "tpk_audio_launcher.h"
 
 static char const TAG[] = "main";
 
@@ -89,6 +91,11 @@ void app_main(void) {
         ESP_LOGE(TAG, "Failed to initialize BSP: %s", esp_err_to_name(res));
         return;
     }
+
+    // As loud as the launcher. The game keeps no volume of its own: the volume
+    // keys change it until the game ends. Read here, because the settings are in
+    // the flash chip and the game's task has its stack in PSRAM.
+    audio_set_volume(tpk_audio_launcher_volume());
 
     if (mount_sd_card() != ESP_OK) {
         fatal_message("No SD card found.\n\nCopy the Descent game data to /descent on the SD card.");

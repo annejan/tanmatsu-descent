@@ -256,7 +256,12 @@ dxx_patched_copy(similar/main/newmenu.cpp
 # A button that closes a window is turned into a key, and the window is gone
 # when that returns: do not ask it afterwards whether it is modal (a read of
 # freed memory).
+#
+# event_flush() stops at the first look that gives less than 128 events, but
+# the gamepad gives its presses one at a time (pump_pad(), sdl12_events.c): ask
+# until nothing comes, or a press from before would work on the new page.
 dxx_patched_copy(common/arch/sdl/event.cpp
+    "if (peep != events.size())" "if (peep <= 0)"
     "if (handled == window_event_result::deleted) // break away"
     "if (handled != window_event_result::ignored) // break away")
 
@@ -300,6 +305,7 @@ set(port_srcs
     port/refresh_watch.c
     port/display.c
     port/audio.c
+    port/tpk_audio_launcher.c
     port/crashlog.c
     port/sdlog.c
 )
@@ -308,7 +314,7 @@ idf_component_register(
     SRCS ${engine_srcs} ${port_srcs}
     INCLUDE_DIRS port
     PRIV_INCLUDE_DIRS shim ${R}/common/include ${R}/common/main ${R} ${R}/d1x-rebirth/main ${GEN}
-    PRIV_REQUIRES physfs adlmidi badge-bsp badge_hid bootloader_support esp_driver_dma esp_driver_i2s esp_netif lwip esp_lcd esp_driver_ppa esp_mm esp_timer
+    PRIV_REQUIRES physfs adlmidi badge-bsp badge_hid nvs_flash bootloader_support esp_driver_dma esp_driver_i2s esp_netif lwip esp_lcd esp_driver_ppa esp_mm esp_timer
     LDFRAGMENTS linker.lf
 )
 

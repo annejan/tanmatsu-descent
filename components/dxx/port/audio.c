@@ -27,6 +27,7 @@ static i2s_chan_handle_t i2s_handle = NULL;
 static TaskHandle_t      audio_task = NULL;
 static audio_fill_cb_t   fill_cb    = NULL;
 static volatile bool     running    = false;
+// The volume in use. main.c sets it to the launcher's before the game starts.
 // The BSP scales this so that 100 stays below the level where the speaker clips.
 static int               volume     = 100;
 

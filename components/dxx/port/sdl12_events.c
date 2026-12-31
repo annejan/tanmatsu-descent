@@ -540,7 +540,7 @@ Uint8 SDL_JoystickGetHat(SDL_Joystick* joystick, int hat)
 
 Uint8 SDL_JoystickGetButton(SDL_Joystick* joystick, int button)
 {
-    return (joystick && button >= 0 && button < USB_HID_PAD_BUTTONS) ? (pad.buttons.now >> button) & 1 : 0;
+    return (joystick && button >= 0 && button < USB_HID_PAD_BUTTONS) ? (pad.buttons >> button) & 1 : 0;
 }
 
 int SDL_JoystickGetBall(SDL_Joystick* joystick, int ball, int* dx, int* dy)
@@ -570,6 +570,9 @@ static void push_pad_button(Uint8 button, bool down)
     push(&ev);
 }
 
+// One change a call: event_poll() (event.cpp) asks again until nothing comes,
+// and stops when a press opened or closed a page. What was pressed after it is
+// then for the new page, or for event_flush().
 static void pump_pad(void)
 {
     usb_hid_pad_t now;
@@ -593,12 +596,12 @@ static void pump_pad(void)
         push(&ev);
     }
     for (int i = 0; i < USB_HID_PAD_BUTTONS; i++) {
-        bool was = (pad.buttons.now >> i) & 1;
-        button_edges(&now.buttons, i, &was, push_pad_button, (Uint8)i);
+        const bool down = (now.buttons >> i) & 1;
+        if (down != ((pad.buttons >> i) & 1)) {
+            push_pad_button((Uint8)i, down);
+        }
     }
-    pad                  = now;
-    pad.buttons.pressed  = 0;
-    pad.buttons.released = 0;
+    pad = now;
 }
 
 // Badge input
@@ -687,8 +690,7 @@ void SDL_PumpEvents(void)
 #endif
     repeat_keys();
     // Room for a mouse report (motion, 3 buttons with taps, 8 wheel steps:
-    // 29 events) or most of a gamepad change (4 axes, the hat, and 3 events
-    // for each button that changed; push() drops what does not fit)
+    // 29 events) or a gamepad change (4 axes, the hat, 32 buttons)
     if (queue_count < QUEUE_SIZE - 40) {
         pump_mouse();
     }

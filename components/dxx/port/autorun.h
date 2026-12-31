@@ -12,6 +12,9 @@
 //            right space ctrl alt tab, or one character (a to z, 0 to 9).
 //            A gamepad's: pad1 to pad32, padstart, padup paddown padleft
 //            padright.
+//            <ms> pad... quick: the pad's button or d-pad goes down and up
+//            again before the game looks, in the way of the USB reports. Quick
+//            lines with 0 ms after it: all of them before that look.
 //            <ms> shot: save the picture on the panel as shot<n>.raw
 //            (tools/shot2png.py).
 

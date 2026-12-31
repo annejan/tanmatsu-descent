@@ -4,7 +4,8 @@
 #
 # Writes metadata/LICENSE, the licence file that goes into the app store with
 # the binary: DXX-Rebirth's COPYING.txt (the root LICENSE), then the full
-# text of every licence of a part of the binary (LICENSES/*.txt).
+# text of every licence of a part of the binary (LICENSES/*.txt), and the
+# notice of the motion sensor's driver, which the badge's BSP brings with it.
 set -e
 cd "$(dirname "$0")/.."
 out=metadata/LICENSE
@@ -27,5 +28,11 @@ out=metadata/LICENSE
         echo
         cat "$f"
     done
+    echo
+    echo "=========================================================="
+    echo "The motion sensor's driver (nicolaielectronics/bmi270)"
+    echo "=========================================================="
+    echo
+    cat tools/LICENSE-bmi270.txt
 } > "$out"
 wc -c "$out"

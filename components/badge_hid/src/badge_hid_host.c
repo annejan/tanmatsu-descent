@@ -25,7 +25,10 @@
  * - the USB host stays installed when the last device is unplugged (it was uninstalled
  *   with the HID client still registered, which aborted);
  * - button presses and releases are latched (badge_hid_take_state()), so a tap, or a
- *   release and a new press, between two reads of the state is not lost.
+ *   release and a new press, between two reads of the state is not lost;
+ * - badge_hid_next_change() gives what went down or came up on the gamepad one change at a
+ *   time: the same for the d-pad and the left stick, which are no buttons, and for two taps
+ *   of one button between two reads (the idea of tanmatsu-port-kit's badge_hid_look()).
  */
 
 #include "badge_hid_host.h"
@@ -35,6 +38,7 @@
 #include "bsp/input.h"
 #include "esp_log.h"
 #include "esp_log_level.h"
+#include "esp_timer.h"
 #include "usb/hid.h"
 #include "usb/hid_host.h"
 #include "usb/hid_usage_keyboard.h"
@@ -70,6 +74,66 @@ static const mouse_driver_t* active_mouse_driver = NULL;
 // `sequence` is still bumped on every write, so a reader can tell that something changed.
 static volatile badge_hid_state_t hid_state      = {0};
 static portMUX_TYPE               hid_state_lock = portMUX_INITIALIZER_UNLOCKED;
+
+// The gamepad's reports in which something went down or came up, until the game takes them.
+#define CHANGES 16
+static struct {
+    gamepad_report_t report;
+    int64_t          at_us;
+} changes[CHANGES];
+static unsigned changes_first, changes_count;
+
+// What is down on a gamepad: the buttons, the d-pad, and the left stick as four more, where
+// Descent's menus take it for a direction (38 of 128, joy_axisbutton_handler() in joy.cpp).
+static uint64_t pad_down(const gamepad_report_t* pad) {
+    if (!pad->valid) {
+        return 0;
+    }
+    const unsigned dpad  = pad->dpad_up | pad->dpad_down << 1 | pad->dpad_left << 2 | pad->dpad_right << 3;
+    const unsigned stick = (pad->lx < 128 - 38) | (pad->lx > 128 + 38) << 1 | (pad->ly < 128 - 38) << 2 |
+                           (pad->ly > 128 + 38) << 3;
+    return (uint64_t)(stick << 4 | dpad) << 32 | pad->usage_buttons;
+}
+
+/// @brief A gamepad's report, from the USB host
+static void take_gamepad_report(const gamepad_report_t* rpt) {
+    const int64_t now = esp_timer_get_time();
+    taskENTER_CRITICAL(&hid_state_lock);
+    if (pad_down(rpt) != pad_down((const gamepad_report_t*)&hid_state.gamepad)) {
+        // Full: the last place gets the newest report, so in the end the pad is as it is.
+        const unsigned at = changes_count < CHANGES ? changes_count++ : CHANGES - 1;
+        changes[(changes_first + at) % CHANGES].report = *rpt;
+        changes[(changes_first + at) % CHANGES].at_us  = now;
+    }
+    hid_state.sequence++;
+    hid_state.gamepad_pressed  |= rpt->usage_buttons & ~hid_state.gamepad.usage_buttons;
+    hid_state.gamepad_released |= hid_state.gamepad.usage_buttons & ~rpt->usage_buttons;
+    hid_state.gamepad_seen      = true;
+    hid_state.gamepad           = *rpt;
+    taskEXIT_CRITICAL(&hid_state_lock);
+}
+
+bool badge_hid_next_change(badge_hid_state_t* out, int64_t* age_us) {
+    const int64_t now = esp_timer_get_time();
+    taskENTER_CRITICAL(&hid_state_lock);
+    memcpy(out, (const void*)&hid_state, sizeof(*out));
+    const bool change = changes_count > 0;
+    *age_us           = 0;
+    if (change) {
+        out->gamepad  = changes[changes_first].report;
+        *age_us       = now - changes[changes_first].at_us;
+        changes_first = (changes_first + 1) % CHANGES;
+        changes_count--;
+    }
+    taskEXIT_CRITICAL(&hid_state_lock);
+    return change;
+}
+
+#ifdef BADGE_HID_TEST
+void badge_hid_test_report(const gamepad_report_t* report) {
+    take_gamepad_report(report);
+}
+#endif
 
 void badge_hid_get_state(badge_hid_state_t* out) {
     if (out == NULL) {
@@ -356,13 +420,7 @@ static void hid_host_generic_report_callback(const uint8_t* const data, const in
         return;
     }
 
-    taskENTER_CRITICAL(&hid_state_lock);
-    hid_state.sequence++;
-    hid_state.gamepad_pressed  |= rpt.usage_buttons & ~hid_state.gamepad.usage_buttons;
-    hid_state.gamepad_released |= hid_state.gamepad.usage_buttons & ~rpt.usage_buttons;
-    hid_state.gamepad_seen      = true;
-    hid_state.gamepad           = rpt;
-    taskEXIT_CRITICAL(&hid_state_lock);
+    take_gamepad_report(&rpt);
 
     emit_button_changes(rpt.buttons.val);
 
@@ -754,6 +812,7 @@ static void hid_host_interface_callback(hid_host_device_handle_t         hid_dev
                 memset((void*)&hid_state.gamepad, 0, sizeof(hid_state.gamepad));
                 hid_state.gamepad.lx = hid_state.gamepad.ly = 128;
                 hid_state.gamepad.rx = hid_state.gamepad.ry = 128;
+                changes_count        = 0;
             }
             taskEXIT_CRITICAL(&hid_state_lock);
             break;

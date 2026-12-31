@@ -105,6 +105,18 @@ void badge_hid_get_state(badge_hid_state_t* out);
 /// released bits in the same step
 void badge_hid_take_state(badge_hid_state_t* out, bool mouse, bool gamepad);
 
+/// @brief The latest state, but with the gamepad as it was at the oldest change that the app did
+/// not take yet: a button, the d-pad or the left stick that went down or came up. One change a
+/// call, in order, so a press that began and ended between two calls is still seen
+/// @param age_us How long ago that change came in
+/// @return False when no change waits: `out` is then the latest state
+bool badge_hid_next_change(badge_hid_state_t* out, int64_t* age_us);
+
+#ifdef BADGE_HID_TEST
+/// @brief Test builds: a report as if a gamepad had sent it
+void badge_hid_test_report(const gamepad_report_t* report);
+#endif
+
 esp_err_t badge_hid_init(QueueHandle_t event_queue);
 esp_err_t badge_hid_deinit(void);
 

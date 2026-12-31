@@ -17,6 +17,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "audio.h"
 #include "bsp/device.h"
 #include "dxx_tanmatsu.h"
 #include "esp_heap_caps.h"
@@ -26,6 +27,7 @@
 #include "freertos/task.h"
 #include "sdl12_tanmatsu.h"
 #include "sdlog.h"
+#include "usb_hid.h"
 
 static char const TAG[] = "autorun";
 
@@ -44,12 +46,14 @@ typedef struct {
     uint32_t wait_ms;
     int      sym;
     bool     down;
+    bool     quick;  // a gamepad's tap between two looks of the game
 } step_t;
 
 static step_t   steps[MAX_STEPS];
 static int      n_steps, next_step;
 static unsigned run_seconds;
 static bool     active;
+static int      quick_taps, quick_lost;
 
 static int sym_of(const char* name)
 {
@@ -83,10 +87,10 @@ static int sym_of(const char* name)
     return SDLK_UNKNOWN;
 }
 
-static void add_step(uint32_t wait_ms, int sym, bool down)
+static void add_step(uint32_t wait_ms, int sym, bool down, bool quick)
 {
     if (n_steps < MAX_STEPS) {
-        steps[n_steps++] = (step_t){wait_ms, sym, down};
+        steps[n_steps++] = (step_t){wait_ms, sym, down, quick};
     }
 }
 
@@ -134,6 +138,8 @@ static void write_result(void)
     fprintf(f, "after %u s of %u: internal %u free, PSRAM %u free (lowest %u)\n",
             (unsigned)(esp_timer_get_time() / 1000000), run_seconds, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+    fprintf(f, "volume %d; %d quick taps sent, %d came before the USB host had started\n", audio_get_volume(), quick_taps,
+            quick_lost);
     for (int i = 0; i < n_windows; i++) {
         fprintf(f, "window %d: %u.%u fps, PSRAM %u KB free, %u late refreshes so far\n", i + 1, window_fps10[i] / 10, window_fps10[i] % 10,
                 (unsigned)window_psram_kb[i], (unsigned)window_blinks[i]);
@@ -179,7 +185,7 @@ static bool read_script(const char* path, char* name, size_t name_size)
             continue;
         }
         if (strcmp(key, "shot") == 0) {
-            add_step(ms, SYM_SHOT, true);
+            add_step(ms, SYM_SHOT, true, false);
             continue;
         }
         const int sym = sym_of(key);
@@ -187,11 +193,13 @@ static bool read_script(const char* path, char* name, size_t name_size)
             ESP_LOGW(TAG, "AUTORUN unknown key '%s'", key);
             continue;
         }
-        if (strcmp(how, "tap") == 0) {
-            add_step(ms, sym, true);
-            add_step(80, sym, false);
+        if (strcmp(how, "quick") == 0 && sym >= AUTORUN_PAD_BUTTON) {
+            add_step(ms, sym, true, true);
+        } else if (strcmp(how, "tap") == 0) {
+            add_step(ms, sym, true, false);
+            add_step(80, sym, false, false);
         } else {
-            add_step(ms, sym, strcmp(how, "down") == 0);
+            add_step(ms, sym, strcmp(how, "down") == 0, false);
         }
     }
     fclose(f);
@@ -247,6 +255,14 @@ void autorun_begin(void)
     xTaskCreatePinnedToCore(timer_task, "autorun", 4096, NULL, 3, NULL, 1);
 }
 
+static void quick_tap(int sym)
+{
+    const bool sent = sym >= AUTORUN_PAD_HAT ? usb_hid_test_tap(0, (uint8_t)(sym - AUTORUN_PAD_HAT))
+                                             : usb_hid_test_tap(1u << (sym - AUTORUN_PAD_BUTTON), 0);
+    quick_taps++;
+    quick_lost += !sent;
+}
+
 bool autorun_next_key(int* sym, bool* down)
 {
     // The script's clock runs only while the game polls its input, and at
@@ -273,6 +289,12 @@ bool autorun_next_key(int* sym, bool* down)
         sdl12_video_dump(path);
         last_us = esp_timer_get_time();  // the write is not polling time
         next_step++;
+        return false;
+    }
+    if (steps[next_step].quick) {
+        do {
+            quick_tap(steps[next_step++].sym);
+        } while (next_step < n_steps && steps[next_step].quick && steps[next_step].wait_ms == 0);
         return false;
     }
     *sym      = steps[next_step].sym;

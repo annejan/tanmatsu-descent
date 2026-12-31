@@ -10,6 +10,7 @@
 #include "usb_hid.h"
 
 #include <SDL_joystick.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "badge_hid_host.h"
@@ -20,6 +21,10 @@
 #include "freertos/task.h"
 
 static char const TAG[] = "usb-hid";
+
+// A press that waited longer than this for the game to look belongs to what
+// was on the screen before: the game loaded something in between.
+#define OLD_PRESS_US 500000
 
 static volatile bool started;
 
@@ -116,6 +121,18 @@ static int16_t to_axis(uint8_t v)
     return (int16_t)(((int)v - 128) * 256);
 }
 
+// An old change may only let go of what the game was told is down.
+static void let_go(usb_hid_pad_t* now, const usb_hid_pad_t* last)
+{
+    now->buttons &= last->buttons;
+    now->hat     &= last->hat;
+    for (int i = 0; i < USB_HID_PAD_AXES; i++) {
+        if (abs(now->axis[i]) > abs(last->axis[i])) {
+            now->axis[i] = last->axis[i];
+        }
+    }
+}
+
 bool usb_hid_poll_pad(usb_hid_pad_t* pad)
 {
     static uint32_t      sequence;
@@ -125,42 +142,66 @@ bool usb_hid_poll_pad(usb_hid_pad_t* pad)
     if (!started) {
         return false;
     }
-    badge_hid_state_t state;
-    badge_hid_take_state(&state, false, true);
-    const bool edges = (state.gamepad_pressed | state.gamepad_released) != 0;
-    if (state.sequence == sequence && !edges) {
-        return false;
-    }
-    sequence = state.sequence;
-
-    usb_hid_pad_t now;
-    memset(&now, 0, sizeof(now));
-    const gamepad_report_t* g = &state.gamepad;
-    if (state.gamepad_seen && g->valid) {
-        if (!announced) {
-            ESP_LOGI(TAG, "Gamepad: %s %s", state.manufacturer, state.product);
-            announced = true;
+    for (;;) {
+        badge_hid_state_t state;
+        int64_t           age_us;
+        const bool        change = badge_hid_next_change(&state, &age_us);
+        if (!change) {
+            if (state.sequence == sequence) {
+                return false;
+            }
+            sequence = state.sequence;
         }
-        now.connected = true;
-        now.axis[0]   = to_axis(g->lx);
-        now.axis[1]   = to_axis(g->ly);
-        now.axis[2]   = to_axis(g->rx);
-        now.axis[3]   = to_axis(g->ry);
-        now.hat       = (g->dpad_up ? SDL_HAT_UP : 0) | (g->dpad_down ? SDL_HAT_DOWN : 0) |
-                  (g->dpad_left ? SDL_HAT_LEFT : 0) | (g->dpad_right ? SDL_HAT_RIGHT : 0);
-        // Analog triggers stay buttons (L2 and R2 are buttons on most pads).
-        now.buttons.now      = g->usage_buttons;
-        now.buttons.pressed  = state.gamepad_pressed;
-        now.buttons.released = state.gamepad_released;
-    } else {
-        announced = false;
+
+        usb_hid_pad_t now;
+        memset(&now, 0, sizeof(now));
+        const gamepad_report_t* g = &state.gamepad;
+        if (state.gamepad_seen && g->valid) {
+            if (!announced) {
+                ESP_LOGI(TAG, "Gamepad: %s %s", state.manufacturer, state.product);
+                announced = true;
+            }
+            now.connected = true;
+            now.axis[0]   = to_axis(g->lx);
+            now.axis[1]   = to_axis(g->ly);
+            now.axis[2]   = to_axis(g->rx);
+            now.axis[3]   = to_axis(g->ry);
+            now.hat       = (g->dpad_up ? SDL_HAT_UP : 0) | (g->dpad_down ? SDL_HAT_DOWN : 0) |
+                      (g->dpad_left ? SDL_HAT_LEFT : 0) | (g->dpad_right ? SDL_HAT_RIGHT : 0);
+            // Analog triggers stay buttons (L2 and R2 are buttons on most pads).
+            now.buttons   = g->usage_buttons;
+        } else {
+            announced = false;
+        }
+        if (change && age_us > OLD_PRESS_US) {
+            let_go(&now, &last);
+        }
+        if (memcmp(&now, &last, sizeof(now)) != 0) {
+            last = now;
+            *pad = now;
+            return true;
+        }
+        if (!change) {
+            return false;
+        }
     }
-    if (!edges && memcmp(&now, &last, sizeof(now)) == 0) {
+}
+
+#ifdef BADGE_HID_TEST
+bool usb_hid_test_tap(uint32_t buttons, uint8_t hat)
+{
+    if (!started) {
         return false;
     }
-    last                  = now;
-    last.buttons.pressed  = 0;
-    last.buttons.released = 0;
-    *pad = now;
+    gamepad_report_t report = {.lx = 128, .ly = 128, .rx = 128, .ry = 128, .valid = true};
+    const gamepad_report_t none = report;
+    report.usage_buttons = buttons;
+    report.dpad_up       = (hat & SDL_HAT_UP) != 0;
+    report.dpad_down     = (hat & SDL_HAT_DOWN) != 0;
+    report.dpad_left     = (hat & SDL_HAT_LEFT) != 0;
+    report.dpad_right    = (hat & SDL_HAT_RIGHT) != 0;
+    badge_hid_test_report(&report);
+    badge_hid_test_report(&none);
     return true;
 }
+#endif

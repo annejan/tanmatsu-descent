@@ -5,14 +5,13 @@ Badge.Team. The game runs on [DXX-Rebirth](https://github.com/dxx-rebirth/dxx-re
 the maintained version of the source code that Parallax Software released in
 1997, with its software renderer.
 
-> **Status: version 0.1.2.** The game plays on the Tanmatsu, with sound and
+> **Status: version 0.1.4.** The game plays on the Tanmatsu, with sound and
 > music, and with a USB mouse, gamepad or keyboard, at about 15 frames a
 > second in the levels. Network play is not supported.
 >
-> New in 0.1.3: no light blue blinks in the briefings, Start on a gamepad
-> opens the menu in flight, and the list of saved games shows the place where
-> you saved. Tested on the badge with scripted gamepad buttons; no person has
-> played 0.1.3 yet. [CHANGELOG.md](CHANGELOG.md) has the versions.
+> New in 0.1.4, **not run on the badge yet**: the game starts at the volume set
+> in the launcher, and a short press of a gamepad's d-pad or stick is not lost
+> in the menus. Tested on a PC. [CHANGELOG.md](CHANGELOG.md) has the versions.
 
 The app also builds for the Konsool, which is the same hardware.
 
@@ -59,7 +58,7 @@ The keys are Descent's own. The defaults are:
 | R | Rear view |
 | Tab | Automap |
 | Esc | Menu |
-| Volume keys | Speaker volume |
+| Volume keys | Volume, until the game ends. It starts at the volume set in the launcher |
 | Purple diamond (F6) | Show or hide the frame rate |
 
 You can change all of them in Options, Controls.
@@ -106,6 +105,14 @@ engine's messages to `/sd/descent/stderr.txt`. After a crash, it writes a
 report to the log of the next run. Add `RELEASE=1` to `make build` and
 `make install` for the release build, which leaves all that out.
 
+The tests on a PC need gcc and the components that a first `make build` gets:
+
+```sh
+test/run.sh
+```
+
+They check a gamepad's short presses and the launcher's volume.
+
 ## How it works
 
 - `components/dxx/rebirth` is DXX-Rebirth as a git submodule, without
@@ -124,9 +131,12 @@ report to the log of the next run. Add `RELEASE=1` to `make build` and
     events, and the USB mouse and gamepad into SDL 1.2 mouse and joystick
     events. `usb_hid.c` runs the USB host with `components/badge_hid`
     (konsool-HID's, as in tanmatsu-duke3d, changed so that it does not
-    fill the BSP's input queue).
+    fill the BSP's input queue and keeps the gamepad's last 16 changes, so
+    that a press shorter than a frame is not lost).
   - `sdl12_audio.c` converts the game's 11025 Hz 8-bit sound to the
     codec's 44100 Hz 16-bit stereo. `audio.c` sends it to the codec.
+    `tpk_audio_launcher.c` (from tanmatsu-port-kit) reads the launcher's
+    volume.
   - `sdl12_image.c` reads the PCX pictures of the title screens and
     briefings.
 - Rebirth plays its built-in HMP music through SDL_mixer, or on Windows
@@ -152,6 +162,10 @@ report to the log of the next run. Add `RELEASE=1` to `make build` and
 - `port/dxx_tanmatsu.cpp` starts the game on a task with a 256 KB stack in
   PSRAM. When the game exits, the badge returns to the launcher.
 - `linker.lf` puts the engine's static data in PSRAM.
+- There is no stall detector: nothing ends a game that hangs while the
+  interrupts still work. Then switch the badge off. ESP-IDF's interrupt
+  watchdog restarts the badge when the interrupts stand still for 300 ms.
+  After a crash the release starts again.
 
 ## Licence
 
@@ -169,6 +183,7 @@ Some parts keep their own licence:
 | Tanmatsu port (`main/`, `components/dxx/port/`) | GPL-3.0-or-later |
 | `port/display.c`, `port/display.h` (from tanmatsu-lara) | MIT |
 | `port/sdlog.c`, `port/sdlog.h`, `port/audio.c`, `port/audio.h` (from tanmatsu-lara) | BSD-2-Clause |
+| `port/tpk_audio_launcher.c`, `port/tpk_audio_launcher.h` (from tanmatsu-port-kit) | BSD-2-Clause |
 | SDL 1.2 headers (`components/dxx/shim/`) | Zlib |
 | PhysicsFS (`components/physfs/physfs`) | Zlib |
 | libADLMIDI (`components/adlmidi/libADLMIDI`) | GPL-3.0-or-later, with parts under GPL-2.0-or-later, LGPL-2.1-or-later, MIT and BSL-1.0 |
@@ -176,6 +191,7 @@ Some parts keep their own licence:
 | PPA driver (`components/esp_driver_ppa`, from ESP-IDF) | Apache-2.0 |
 | USB HID host (`components/badge_hid`, from konsool-HID) | MIT, and Unlicense OR CC0-1.0 |
 | Letters of the message screens (`main/unscii_16.h`, from [unscii-16 by Viznut](http://viznut.fi/unscii/)) | CC0-1.0 |
+| Motion sensor driver (nicolaielectronics/bmi270, which the BSP brings with it; the game does not use it) | BSD-3-Clause |
 | Build scaffolding from tanmatsu-template | CC0-1.0 |
 
 The project follows the [REUSE](https://reuse.software/) specification. Run
