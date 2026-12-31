@@ -42,6 +42,7 @@ int  audio_get_volume(void) { return 0; }
 // ---- The player ------------------------------------------------------------------
 
 // Down at `at`: a, b (buttons 1 and 2), u and d (d-pad), D (left stick down),
+// h (left stick half way up),
 // r (right stick half way right, which is no press)
 typedef struct {
     int         at;
@@ -58,6 +59,7 @@ static void report(const char* down)
     next_report.dpad_up       = strchr(down, 'u') != NULL;
     next_report.dpad_down     = strchr(down, 'd') != NULL;
     if (strchr(down, 'D') != NULL) next_report.ly = 255;
+    if (strchr(down, 'h') != NULL) next_report.ly = 70;
     if (strchr(down, 'r') != NULL) next_report.rx = 192;
     hid_host_generic_report_callback(data, sizeof(data));
 }
@@ -194,6 +196,11 @@ int main(void)
     static const move_t again[] = {{20, "a"}, {300, ""}, {600, "a"}, {2200, ""}};
     BEGIN(again), pass(30), event_poll(), pass(2000), frames(50, 2500);
     check("let go and pressed again during a load", "AaAa");
+
+    // The stick from down to half way up during a load, and back to the middle
+    static const move_t swing[] = {{20, "D"}, {300, "h"}, {900, ""}};
+    BEGIN(swing), pass(30), event_poll(), pass(2000), frames(50, 2500);
+    check("the stick to the other side during a load", "v-");
 
     // More than there is room for: the end is right
     static move_t many[41];

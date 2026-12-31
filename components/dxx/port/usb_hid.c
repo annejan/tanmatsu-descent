@@ -127,8 +127,12 @@ static void let_go(usb_hid_pad_t* now, const usb_hid_pad_t* last)
     now->buttons &= last->buttons;
     now->hat     &= last->hat;
     for (int i = 0; i < USB_HID_PAD_AXES; i++) {
-        if (abs(now->axis[i]) > abs(last->axis[i])) {
-            now->axis[i] = last->axis[i];
+        // Between the middle and where the game has it, not on the other side
+        const int16_t was = last->axis[i];
+        if ((was >= 0) != (now->axis[i] >= 0)) {
+            now->axis[i] = 0;
+        } else if (abs(now->axis[i]) > abs(was)) {
+            now->axis[i] = was;
         }
     }
 }
