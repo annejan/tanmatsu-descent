@@ -13,8 +13,8 @@
 - The licence file has the notice of the motion sensor's driver. The driver is
   in the app with the badge's board support; the game does not use it.
 
-Your pilots, settings and saved games stay as they are. Tested on a PC. **Not
-run on the badge yet.** 0.1.4 was not played by hand.
+Your pilots, settings and saved games stay as they are. Tested by
+script on the badge and on a PC. 0.1.4 was not played by hand.
 
 ## 0.1.3 (2026-12-28)
 

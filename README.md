@@ -9,9 +9,10 @@ the maintained version of the source code that Parallax Software released in
 > music, and with a USB mouse, gamepad or keyboard, at about 15 frames a
 > second in the levels. Network play is not supported.
 >
-> New in 0.1.4, **not run on the badge yet**: the game starts at the volume set
-> in the launcher, and a short press of a gamepad's d-pad or stick is not lost
-> in the menus. Tested on a PC. [CHANGELOG.md](CHANGELOG.md) has the versions.
+> New in 0.1.4: the game starts at the volume set in the launcher, and a short
+> press of a gamepad's d-pad or stick is not lost in the menus. Tested by script
+> on the badge and on a PC, not by hand. [CHANGELOG.md](CHANGELOG.md) has the
+> versions.
 
 The app also builds for the Konsool, which is the same hardware.
 
