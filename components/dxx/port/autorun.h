@@ -17,6 +17,8 @@
 //            lines with 0 ms after it: all of them before that look.
 //            <ms> shot: save the picture on the panel as shot<n>.raw
 //            (tools/shot2png.py).
+//            <ms> cardtest: write and read a file with the internal RAM full
+//            (cardtest.c); the log has the result.
 
 #pragma once
 

@@ -19,6 +19,7 @@
 
 #include "audio.h"
 #include "bsp/device.h"
+#include "cardtest.h"
 #include "dxx_tanmatsu.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -41,7 +42,8 @@ static char const TAG[] = "autorun";
 #define MARKER  DXX_AUTORUN_DIR "/autorun-running.txt"
 
 #define MAX_STEPS 256
-#define SYM_SHOT  (-1)  // not a key: save the picture on the panel
+#define SYM_SHOT     (-1)  // not a key: save the picture on the panel
+#define SYM_CARDTEST (-2)  // nor this: the card with the internal RAM full
 typedef struct {
     uint32_t wait_ms;
     int      sym;
@@ -188,6 +190,10 @@ static bool read_script(const char* path, char* name, size_t name_size)
             add_step(ms, SYM_SHOT, true, false);
             continue;
         }
+        if (strcmp(key, "cardtest") == 0) {
+            add_step(ms, SYM_CARDTEST, true, false);
+            continue;
+        }
         const int sym = sym_of(key);
         if (sym == SDLK_UNKNOWN) {
             ESP_LOGW(TAG, "AUTORUN unknown key '%s'", key);
@@ -288,6 +294,12 @@ bool autorun_next_key(int* sym, bool* down)
         snprintf(path, sizeof(path), DXX_AUTORUN_DIR "/shot%d.raw", ++shots);
         sdl12_video_dump(path);
         last_us = esp_timer_get_time();  // the write is not polling time
+        next_step++;
+        return false;
+    }
+    if (steps[next_step].sym == SYM_CARDTEST) {
+        cardtest_run(DXX_AUTORUN_DIR);
+        last_us = esp_timer_get_time();
         next_step++;
         return false;
     }

@@ -1,5 +1,15 @@
 # Changes
 
+## 0.1.5 (2027-01-01)
+
+- Reading or writing the SD card could fail when the badge's fast memory was
+  full, in the earlier versions too. The buffers for it are now in the large
+  memory.
+
+Nothing else changed: your pilots, settings and saved games stay as they are.
+If you come from 0.1.3 or older: the game now starts at the launcher's volume and
+can be a lot softer than it was. Checked on the badge by script, not by hand.
+
 ## 0.1.4 (2026-12-31)
 
 - The game starts at the volume that you set in the launcher, for the speaker

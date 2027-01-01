@@ -5,9 +5,12 @@ Badge.Team. The game runs on [DXX-Rebirth](https://github.com/dxx-rebirth/dxx-re
 the maintained version of the source code that Parallax Software released in
 1997, with its software renderer.
 
-> **Status: version 0.1.4.** The game plays on the Tanmatsu, with sound and
+> **Status: version 0.1.5.** The game plays on the Tanmatsu, with sound and
 > music, and with a USB mouse, gamepad or keyboard, at about 15 frames a
 > second in the levels. Network play is not supported.
+>
+> New in 0.1.5: reading or writing the SD card could fail when the badge's fast
+> memory was full; that is repaired. Checked on the badge by script, not by hand.
 >
 > New in 0.1.4: the game starts at the volume set in the launcher, and a short
 > press of a gamepad's d-pad or stick is not lost in the menus. Tested by script
@@ -185,6 +188,7 @@ Some parts keep their own licence:
 | `port/display.c`, `port/display.h` (from tanmatsu-lara) | MIT |
 | `port/sdlog.c`, `port/sdlog.h`, `port/audio.c`, `port/audio.h` (from tanmatsu-lara) | BSD-2-Clause |
 | `port/tpk_audio_launcher.c`, `port/tpk_audio_launcher.h` (from tanmatsu-port-kit) | BSD-2-Clause |
+| `port/cardtest.c`, `port/cardtest.h` (from tanmatsu-jazz2) | MIT |
 | SDL 1.2 headers (`components/dxx/shim/`) | Zlib |
 | PhysicsFS (`components/physfs/physfs`) | Zlib |
 | libADLMIDI (`components/adlmidi/libADLMIDI`) | GPL-3.0-or-later, with parts under GPL-2.0-or-later, LGPL-2.1-or-later, MIT and BSL-1.0 |

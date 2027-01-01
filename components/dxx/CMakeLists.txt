@@ -302,6 +302,7 @@ set(port_srcs
     port/sdl12_image.c
     port/usb_hid.c
     port/autorun.c
+    port/cardtest.c
     port/refresh_watch.c
     port/display.c
     port/audio.c
